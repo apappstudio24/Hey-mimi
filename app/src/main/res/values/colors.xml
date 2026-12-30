@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="mimi_black">#000000</color>
+    <color name="mimi_charcoal">#1C1C1E</color>
+    <color name="mimi_bubble">#4A4A4D</color>
+    <color name="mimi_blue">#3D7BFF</color>
+    <color name="mimi_violet">#8A4DFF</color>
+    <color name="mimi_magenta">#E040FB</color>
+    <color name="mimi_cyan">#22D3EE</color>
+    <color name="mimi_green">#34D399</color>
+</resources>
