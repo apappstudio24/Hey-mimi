@@ -1,6 +1,9 @@
 package com.mimi.app.studio.ui
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -78,6 +81,11 @@ fun SettingsScreen(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     var confirmClearChat by remember { mutableStateOf(false) }
     var confirmResetMimi by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            viewModel.onModelPicked(uri)
+        }
+    }
 
     BackHandler(onBack = onBack)
 
@@ -175,31 +183,26 @@ fun SettingsScreen(
                             colors = mimiSwitchColors(),
                         )
                     }
-                    SettingDivider()
-                    SettingRow(
-                        title = "Reset capsule position",
-                        subtitle = if (settings.capsulePositionReset) {
-                            "Position reset requested"
-                        } else {
-                            "Move the capsule back to the top center"
-                        },
-                    ) {
-                        TextButton(onClick = viewModel::requestCapsulePositionReset) {
-                            Text(
-                                text = "Reset",
-                                color = MimiCyan,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-                    }
                 }
             }
 
             item {
                 SettingsGroup(title = "Model") {
                     SettingRow(
-                        title = "Selected model",
+                        title = "Pick model",
                         subtitle = settings.chipFileName.ifBlank { "No model selected" },
+                    ) {
+                        TextButton(
+                            onClick = { picker.launch(arrayOf("*/*")) },
+                            colors = ButtonDefaults.textButtonColors(contentColor = MimiCyan),
+                        ) {
+                            Text("Pick", fontWeight = FontWeight.Medium)
+                        }
+                    }
+                    SettingDivider()
+                    SettingRow(
+                        title = "Clear model",
+                        subtitle = "Remove the selected model",
                     ) {
                         TextButton(
                             onClick = viewModel::clearModel,
@@ -216,25 +219,6 @@ fun SettingsScreen(
             }
 
             item {
-                SettingsGroup(title = "Mode") {
-                    SettingRow(
-                        title = "Online mode",
-                        subtitle = if (settings.onlineMode) {
-                            "Online mode selected (stored only in Stage 1)"
-                        } else {
-                            "Offline Assistant (stored only in Stage 1)"
-                        },
-                    ) {
-                        Switch(
-                            checked = settings.onlineMode,
-                            onCheckedChange = viewModel::setOnlineMode,
-                            colors = mimiSwitchColors(),
-                        )
-                    }
-                }
-            }
-
-            item {
                 SettingsGroup(title = "Data") {
                     SettingRow(
                         title = "Clear chat history",
@@ -244,19 +228,6 @@ fun SettingsScreen(
                             Text(
                                 text = "Clear",
                                 color = MimiCyan,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-                    }
-                    SettingDivider()
-                    SettingRow(
-                        title = "Reset Mimi",
-                        subtitle = "Clear all tables and preferences",
-                    ) {
-                        TextButton(onClick = { confirmResetMimi = true }) {
-                            Text(
-                                text = "Reset",
-                                color = MimiMagenta,
                                 fontWeight = FontWeight.Medium,
                             )
                         }
@@ -283,6 +254,23 @@ fun SettingsScreen(
                     )
                 }
             }
+
+            item {
+                SettingsGroup(title = "Danger zone") {
+                    SettingRow(
+                        title = "Reset Mimi",
+                        subtitle = "Clear all tables and preferences",
+                    ) {
+                        TextButton(onClick = { confirmResetMimi = true }) {
+                            Text(
+                                text = "Reset",
+                                color = MimiDangerRed,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -304,6 +292,7 @@ fun SettingsScreen(
             title = "Reset Mimi?",
             text = "This clears all tables and preferences. It cannot be undone.",
             confirmLabel = "Reset",
+            confirmColor = MimiDangerRed,
             onConfirm = {
                 confirmResetMimi = false
                 viewModel.resetMimi()
@@ -312,6 +301,8 @@ fun SettingsScreen(
         )
     }
 }
+
+private val MimiDangerRed = Color(0xFFF87171)
 
 @Composable
 private fun SettingsGroup(
@@ -592,6 +583,7 @@ private fun ConfirmDialog(
     title: String,
     text: String,
     confirmLabel: String,
+    confirmColor: Color = MimiMagenta,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -619,7 +611,7 @@ private fun ConfirmDialog(
             TextButton(onClick = onConfirm) {
                 Text(
                     text = confirmLabel,
-                    color = MimiMagenta,
+                    color = confirmColor,
                     fontWeight = FontWeight.SemiBold,
                 )
             }

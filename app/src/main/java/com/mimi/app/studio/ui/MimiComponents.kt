@@ -320,16 +320,21 @@ fun GradientWaveform(
     active: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val transition = rememberInfiniteTransition(label = "waveform")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "waveformPhase",
-    )
+    val phase = if (active) {
+        val transition = rememberInfiniteTransition(label = "waveform")
+        val animatedPhase by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1500, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "waveformPhase",
+        )
+        animatedPhase
+    } else {
+        0f
+    }
 
     Canvas(modifier) {
         if (size.width <= 0f || size.height <= 0f) return@Canvas
@@ -389,7 +394,7 @@ fun VoicePill(
             RobotAvatar(size = 34.dp)
             Spacer(Modifier.width(8.dp))
             Text(
-                text = "$greeting... (Listening)",
+                text = if (active) "$greeting... (Listening)" else greeting,
                 color = MimiTextPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
