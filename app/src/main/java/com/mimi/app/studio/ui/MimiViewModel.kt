@@ -32,7 +32,8 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
     private val settingsRepository = app.settingsRepository
     private val chatRepository = app.chatRepository
     private val logRepository = app.logRepository
-    private val replyEngine: ReplyEngine = RuleReplyEngine()
+    private val replyEngine: ReplyEngine =
+        RuleReplyEngine(app, app.database.pendingActionDao())
 
     val settings: StateFlow<MimiSettings> = settingsRepository.settings.stateIn(
         scope = viewModelScope,
@@ -85,6 +86,35 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
             val reply = replyEngine.reply(text)
             chatRepository.addMessage("mimi", reply)
             logRepository.log(LogLevels.INFO, "Chat", "Mimi: $reply")
+        }
+    }
+
+    fun addMimiMessage(text: String) {
+        viewModelScope.launch {
+            chatRepository.addMessage("mimi", text)
+            logRepository.log(LogLevels.INFO, "Chat", "Mimi: $text")
+        }
+    }
+
+    fun useCatalogModel(fileName: String, filePath: String) {
+        viewModelScope.launch {
+            settingsRepository.setModel(fileName, filePath)
+            logRepository.log(LogLevels.INFO, "Model", "Selected model: $fileName")
+        }
+    }
+
+    fun setOnboardingDone(value: Boolean) = updateSetting("Onboarding done", value.toString()) {
+        settingsRepository.setOnboardingDone(value)
+    }
+
+    fun setPocoAutostartConfirmed(value: Boolean) =
+        updateSetting("Poco autostart", value.toString()) {
+            settingsRepository.setPocoAutostartConfirmed(value)
+        }
+
+    fun logEvent(tag: String, message: String, level: String = LogLevels.INFO) {
+        viewModelScope.launch {
+            logRepository.log(level, tag, message)
         }
     }
 

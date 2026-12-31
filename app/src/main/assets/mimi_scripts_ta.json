@@ -1,0 +1,204 @@
+{
+  "categories": {
+    "greeting": [
+      {
+        "id": "greeting_vanakkam",
+        "trigger": ["வணக்கம்", "வணக்கம் பாஸ்", "vanakkam", "vanakam"],
+        "reply": "வணக்கம் பாஸ்! நான் மிமி. என்ன உதவி வேணும்?"
+      },
+      {
+        "id": "greeting_hi",
+        "trigger": ["ஹாய்", "ஹலோ", "hi", "hello", "hey"],
+        "reply": "ஹாய் பாஸ்! எப்படி இருக்கீங்க?"
+      },
+      {
+        "id": "greeting_morning",
+        "trigger": ["குட் மார்னிங்", "good morning", "kaalai vanakkam"],
+        "reply": "குட் மார்னிங் பாஸ்! இன்னைக்கு என்ன பிளான்?"
+      },
+      {
+        "id": "greeting_evening",
+        "trigger": ["குட் ஈவ்னிங்", "good evening"],
+        "reply": "குட் ஈவ்னிங் பாஸ்! எப்படி இருக்கீங்க?"
+      }
+    ],
+    "identity": [
+      {
+        "id": "identity_who",
+        "trigger": ["நீ யாரு", "நீ யார்", "உன் பேர் என்ன", "உன் பெயர் என்ன", "nee yaaru", "un per enna", "who are you", "what is your name", "your name"],
+        "reply": "நான் மிமி, உங்க offline AI assistant பாஸ்."
+      },
+      {
+        "id": "identity_what",
+        "trigger": ["என்ன செய்வ", "என்ன பண்ணுவ", "enna pannuva", "what can you do"],
+        "reply": "நான் பேசி பதில் சொல்வேன் பாஸ். கால், ரிமைண்ட், நினைவூட்டல் எல்லாம் இன்னும் கத்துக்கிட்டு இருக்கேன்."
+      },
+      {
+        "id": "identity_created",
+        "trigger": ["உன்னை யார் உருவாக்கினா", "unnai yaaru uruvakkina", "who made you", "who created you"],
+        "reply": "என்னை பாஸுக்காக உருவாக்கினாங்க. நான் ஒரு offline assistant பாஸ்."
+      }
+    ],
+    "time_date": [
+      {
+        "id": "time_date_time",
+        "trigger": ["டைம் என்ன", "நேரம் என்ன", "மணி என்ன", "time enna", "what time is it", "what is the time"],
+        "reply": "இப்போ நேரம் {time} பாஸ்."
+      },
+      {
+        "id": "time_date_date",
+        "trigger": ["இன்னைக்கு என்ன தேதி", "இன்று என்ன தேதி", "தேதி என்ன", "date enna", "today date", "what is the date", "what is today's date"],
+        "reply": "இன்று தேதி {date} பாஸ்."
+      },
+      {
+        "id": "time_date_day",
+        "trigger": ["இன்னைக்கு என்ன கிழமை", "என்ன கிழமை", "day enna", "what day is it"],
+        "reply": "இன்னைக்கு {day} பாஸ்."
+      },
+      {
+        "id": "time_date_now",
+        "trigger": ["இப்போ என்ன நேரம்", "ippo enna neram", "current time"],
+        "reply": "இப்போ நேரம் {time} பாஸ்."
+      }
+    ],
+    "call_prompt": [
+      {
+        "id": "call_prompt",
+        "trigger": ["கால் பண்ணு", "கால் பண்ணுங்க", "கால் பண்ணணும்", "call pannu", "call pannunga", "make a call", "call panu"],
+        "reply": "யாருக்கு கால் பண்ணணும் பாஸ்?",
+        "ask": true,
+        "answerKey": "name",
+        "next": "call_confirm"
+      },
+      {
+        "id": "call_prompt_phone",
+        "trigger": ["போன் பண்ணு", "phone pannu", "call pannava"],
+        "reply": "யாருக்கு கால் பண்ணணும் பாஸ்?",
+        "ask": true,
+        "answerKey": "name",
+        "next": "call_confirm"
+      },
+      {
+        "id": "call_prompt_ask",
+        "trigger": ["கால் பண்ணணுமா", "call pannanuma"],
+        "reply": "யாருக்கு கால் பண்ணணும் பாஸ்?",
+        "ask": true,
+        "answerKey": "name",
+        "next": "call_confirm"
+      }
+    ],
+    "call_confirm": [
+      {
+        "id": "call_confirm",
+        "trigger": [],
+        "reply": "{name}-க்கு கால் பண்ணவா?",
+        "ask": true,
+        "confirm": ["ஆமா", "ஆமாம்", "ஆமா பாஸ்", "சரி", "aama", "aamaa", "yes", "ok", "okay", "ya"],
+        "cancel": ["வேண்டாம்", "வேண்டா", "வேண்டாம்பா", "vendam", "no", "cancel"],
+        "confirmScript": "call_confirmed",
+        "cancelScript": "cancel"
+      },
+      {
+        "id": "call_confirmed",
+        "trigger": [],
+        "reply": "சரி பாஸ், {name}-க்கு கால் பண்ணணும். ஆனா இப்போ கால் வைக்க முடியாது பாஸ், அது அடுத்த update-ல வரும்."
+      },
+      {
+        "id": "call_confirm_retry",
+        "trigger": [],
+        "reply": "ஆமா அல்லது வேண்டாம்-னு சொல்லுங்க பாஸ்."
+      }
+    ],
+    "reminder_prompt": [
+      {
+        "id": "reminder_prompt",
+        "trigger": ["நினைவுபடுத்து", "நினைவூட்டு", "ரிமைண்ட் பண்ணு", "ரிமைண்ட்", "remind pannu", "remind me", "set a reminder", "reminder"],
+        "reply": "என்ன நினைவுபடுத்தணும் பாஸ்?",
+        "ask": true,
+        "answerKey": "what",
+        "next": "reminder_when"
+      },
+      {
+        "id": "reminder_when",
+        "trigger": [],
+        "reply": "எப்போ?",
+        "ask": true,
+        "answerKey": "when",
+        "next": "reminder_confirm"
+      },
+      {
+        "id": "reminder_confirm",
+        "trigger": [],
+        "reply": "சரி பாஸ், '{what}' - எப்போ? {when}. குறிச்சுக்கிட்டேன், Stage 2-ல நினைவுபடுத்துவேன்."
+      }
+    ],
+    "water_reminder": [
+      {
+        "id": "water_reminder",
+        "trigger": [],
+        "reply": "தண்ணி குடிச்சீங்களா பாஸ்? ஒரு கிளாஸ் குடிங்க."
+      },
+      {
+        "id": "water_reminder_afternoon",
+        "trigger": [],
+        "reply": "மதியம் ஆயிடுச்சு பாஸ். தண்ணி குடிச்சீங்களா? ஒரு கிளாஸ் குடிங்க."
+      },
+      {
+        "id": "water_reminder_night",
+        "trigger": [],
+        "reply": "இன்னும் தண்ணி குடிக்கலையா பாஸ்? ஒரு கிளாஸ் குடிங்க."
+      }
+    ],
+    "evening_checkin": [
+      {
+        "id": "evening_checkin",
+        "trigger": [],
+        "reply": "இப்போ எங்க இருக்கீங்க பாஸ்?"
+      },
+      {
+        "id": "evening_checkin_where",
+        "trigger": ["எங்க இருக்கீங்க", "எங்க இருக்க", "where are you", "enga irukkeenga"],
+        "reply": "நான் உங்க phone-ல இருக்கேன் பாஸ். நீங்க எங்க இருக்கீங்க?"
+      },
+      {
+        "id": "evening_checkin_location",
+        "trigger": ["location enna", "எந்த இடத்துல இருக்கீங்க"],
+        "reply": "இப்போ எங்க இருக்கீங்க பாஸ்?"
+      }
+    ],
+    "fallback": [
+      {
+        "id": "fallback",
+        "trigger": [],
+        "reply": "இதுக்கு இப்போ பதில் தெரியல பாஸ், இன்னும் கத்துக்குவேன்."
+      },
+      {
+        "id": "fallback_tanglish",
+        "trigger": [],
+        "reply": "இதுக்கு இப்போ பதில் தெரியல பாஸ், இன்னும் கத்துக்குவேன்."
+      },
+      {
+        "id": "fallback_unknown",
+        "trigger": [],
+        "reply": "இதுக்கு இப்போ பதில் தெரியல பாஸ், இன்னும் கத்துக்குவேன்."
+      }
+    ],
+    "cancel": [
+      {
+        "id": "cancel",
+        "trigger": ["வேண்டாம்", "வேண்டா", "வேண்டாம்பா", "விட்டுடு", "விட்டுடுங்க", "cancel", "stop", "நிறுத்து"],
+        "reply": "சரி பாஸ், விட்டுடுறேன்."
+      },
+      {
+        "id": "cancel_no",
+        "trigger": ["no", "no thanks", "வேண்டாம் பாஸ்"],
+        "reply": "சரி பாஸ், விட்டுடுறேன்."
+      },
+      {
+        "id": "cancel_stop",
+        "trigger": ["நிறுத்து பாஸ்", "stop it", "kudathu"],
+        "reply": "சரி பாஸ், விட்டுடுறேன்."
+      }
+    ]
+  }
+}

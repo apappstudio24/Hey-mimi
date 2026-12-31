@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">Mimi</string>
     <string name="app_tagline">Offline AI Assistant</string>
+    <string name="accessibility_service_description">Mimi status service. It takes no actions in this version.</string>
 </resources>

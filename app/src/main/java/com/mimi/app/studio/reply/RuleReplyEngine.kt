@@ -1,18 +1,174 @@
 package com.mimi.app.studio.reply
 
+import android.content.Context
+import com.mimi.app.studio.data.PendingActionDao
+import com.mimi.app.studio.data.PendingActionEntity
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
-class RuleReplyEngine : ReplyEngine {
+class RuleReplyEngine(
+    context: Context,
+    private val pendingActionDao: PendingActionDao,
+) : ReplyEngine {
+    private val appContext = context.applicationContext
+    private val scripts: List<ScriptEntry> by lazy { loadScripts() }
+    private val byId: Map<String, ScriptEntry> by lazy { scripts.associateBy { it.id } }
+
     override suspend fun reply(input: String): String {
         val text = input.trim()
-        if (text.isEmpty()) return FALLBACK
+        val compact = normalize(text)
+        if (text.isEmpty()) return defaultFallback()
 
-        val compact = text.lowercase(Locale.ROOT)
+        val pending = runCatching { withContext(Dispatchers.IO) { pendingActionDao.latestByKind(KIND_SCRIPT) } }
+            .getOrNull()
+        if (pending != null) {
+            val continued = continueScript(pending, text, compact)
+            if (continued != null) return continued
+        }
+
+        val matched = matchTrigger(compact)
+        if (matched != null) {
+            return startScript(matched)
+        }
+        return builtInReply(text, compact)
+    }
+
+    private suspend fun startScript(script: ScriptEntry): String {
+        val answers = emptyMap<String, String>()
+        if (script.ask) {
+            savePending(script.id, answers)
+        } else {
+            clearPending()
+        }
+        return render(script.reply, answers)
+    }
+
+    private suspend fun continueScript(
+        pending: PendingActionEntity,
+        text: String,
+        compact: String,
+    ): String? {
+        val script = byId[pending.state] ?: run {
+            clearPending()
+            return null
+        }
+        val answers = parseAnswers(pending.payloadJson).toMutableMap()
+
+        if (script.confirm.isNotEmpty() || script.cancel.isNotEmpty()) {
+            if (script.cancel.any { matches(compact, normalize(it)) }) {
+                clearPending()
+                val target = script.cancelScript?.let { byId[it] } ?: defaultCancel()
+                return render(target?.reply ?: FALLBACK, answers)
+            }
+            if (script.confirm.any { matches(compact, normalize(it)) }) {
+                clearPending()
+                val target = script.confirmScript?.let { byId[it] }
+                return render(target?.reply ?: script.reply, answers)
+            }
+            return render(script.reply, answers)
+        }
+
+        if (!script.ask) {
+            clearPending()
+            return null
+        }
+
+        answers[script.answerKey ?: "answer"] = text
+        val next = script.next?.let { byId[it] }
+        if (next == null) {
+            clearPending()
+            return render(script.reply, answers)
+        }
+        if (next.ask) {
+            savePending(next.id, answers)
+        } else {
+            clearPending()
+        }
+        return render(next.reply, answers)
+    }
+
+    private suspend fun savePending(scriptId: String, answers: Map<String, String>) {
+        val payload = JSONObject().apply {
+            put("answers", JSONObject().apply { answers.forEach { (key, value) -> put(key, value) } })
+        }.toString()
+        runCatching {
+            withContext(Dispatchers.IO) {
+                pendingActionDao.clearByKind(KIND_SCRIPT)
+                pendingActionDao.insert(
+                    PendingActionEntity(
+                        kind = KIND_SCRIPT,
+                        state = scriptId,
+                        payloadJson = payload,
+                        updatedAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
+        }
+    }
+
+    private suspend fun clearPending() {
+        runCatching { withContext(Dispatchers.IO) { pendingActionDao.clearByKind(KIND_SCRIPT) } }
+    }
+
+    private fun parseAnswers(payloadJson: String): Map<String, String> {
+        return runCatching {
+            val json = JSONObject(payloadJson).optJSONObject("answers") ?: return emptyMap()
+            val result = mutableMapOf<String, String>()
+            json.keys().forEach { key -> result[key] = json.optString(key) }
+            result
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun matchTrigger(compact: String): ScriptEntry? {
+        return scripts.firstOrNull { script ->
+            script.trigger.isNotEmpty() && script.trigger.any { matches(compact, normalize(it)) }
+        }
+    }
+
+    private fun matches(compact: String, trigger: String): Boolean {
+        if (trigger.isEmpty() || compact.isEmpty()) return false
+        if (compact == trigger) return true
+        if (compact.startsWith("$trigger ") ||
+            compact.endsWith(" $trigger") ||
+            compact.contains(" $trigger ")
+        ) {
+            return true
+        }
+        val hasTamil = trigger.any { it.code > 127 }
+        return hasTamil && compact.contains(trigger)
+    }
+
+    private fun normalize(value: String): String {
+        return value.lowercase(Locale.ROOT)
             .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
             .trim()
+            .replace(Regex("\\s+"), " ")
+    }
+
+    private fun render(template: String, answers: Map<String, String>): String {
+        return Regex("\\{(\\w+)\\}").replace(template) { match ->
+            val key = match.groupValues[1]
+            when (key) {
+                "time" -> LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))
+                "date" -> LocalDate.now().format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH))
+                "day" -> LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH))
+                else -> answers[key] ?: match.value
+            }
+        }
+    }
+
+    private fun defaultFallback(): String =
+        scripts.firstOrNull { it.category == "fallback" }?.reply ?: FALLBACK
+
+    private fun defaultCancel(): ScriptEntry? =
+        scripts.firstOrNull { it.category == "cancel" }
+
+    private fun builtInReply(text: String, compact: String): String {
         val englishGreeting = compact.hasAnyWord(
             "hi",
             "hello",
@@ -32,30 +188,6 @@ class RuleReplyEngine : ReplyEngine {
                 return "Vanakkam பாஸ்! நான் மிமி. என்ன உதவி வேணும்?"
             }
             return "Hi பாஸ்! நான் மிமி. எப்படி இருக்கீங்க?"
-        }
-
-        val asksTime = compact.hasAnyWord("time") ||
-            text.containsAny("நேரம்", "மணி")
-        if (asksTime) {
-            val now = LocalTime.now().format(DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH))
-            return "இப்போ நேரம் $now பாஸ்."
-        }
-
-        val asksDate = compact.hasAnyWord("date", "today") ||
-            text.containsAny("தேதி", "இன்று", "இன்னைக்கு")
-        if (asksDate) {
-            val today = LocalDate.now().format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH))
-            return "இன்று தேதி $today பாஸ்."
-        }
-
-        val asksIdentity = compact.hasAnyWord(
-            "who are you",
-            "who r u",
-            "what is your name",
-            "your name",
-        ) || text.containsAny("நீ யார்", "உன்னை யார்", "உன் பெயர்", "உங்க பெயர்")
-        if (asksIdentity) {
-            return "நான் மிமி, உங்க offline AI assistant பாஸ்."
         }
 
         val asksWellbeing = compact.hasAnyWord(
@@ -86,7 +218,43 @@ class RuleReplyEngine : ReplyEngine {
             return "சரி பாஸ்."
         }
 
-        return FALLBACK
+        return defaultFallback()
+    }
+
+    private fun loadScripts(): List<ScriptEntry> {
+        return runCatching {
+            val raw = appContext.assets.open(SCRIPTS_ASSET).bufferedReader().use { it.readText() }
+            val categories = JSONObject(raw).getJSONObject("categories")
+            val result = mutableListOf<ScriptEntry>()
+            val categoryNames = categories.keys()
+            while (categoryNames.hasNext()) {
+                val category = categoryNames.next()
+                val entries = categories.optJSONArray(category) ?: continue
+                for (i in 0 until entries.length()) {
+                    val item = entries.optJSONObject(i) ?: continue
+                    result += ScriptEntry(
+                        id = item.optString("id"),
+                        category = category,
+                        trigger = item.optJSONArray("trigger")?.let { array ->
+                            (0 until array.length()).map { index -> array.optString(index) }
+                        } ?: emptyList(),
+                        reply = item.optString("reply"),
+                        ask = item.optBoolean("ask", false),
+                        next = item.optString("next").takeIf { it.isNotBlank() },
+                        answerKey = item.optString("answerKey").takeIf { it.isNotBlank() },
+                        confirm = item.optJSONArray("confirm")?.let { array ->
+                            (0 until array.length()).map { index -> array.optString(index) }
+                        } ?: emptyList(),
+                        cancel = item.optJSONArray("cancel")?.let { array ->
+                            (0 until array.length()).map { index -> array.optString(index) }
+                        } ?: emptyList(),
+                        confirmScript = item.optString("confirmScript").takeIf { it.isNotBlank() },
+                        cancelScript = item.optString("cancelScript").takeIf { it.isNotBlank() },
+                    )
+                }
+            }
+            result
+        }.getOrDefault(emptyList())
     }
 
     private fun String.hasAnyWord(vararg words: String): Boolean {
@@ -99,7 +267,23 @@ class RuleReplyEngine : ReplyEngine {
         return parts.any { contains(it) }
     }
 
+    private data class ScriptEntry(
+        val id: String,
+        val category: String,
+        val trigger: List<String>,
+        val reply: String,
+        val ask: Boolean,
+        val next: String?,
+        val answerKey: String?,
+        val confirm: List<String>,
+        val cancel: List<String>,
+        val confirmScript: String?,
+        val cancelScript: String?,
+    )
+
     companion object {
-        const val FALLBACK = "இதுக்கு இப்போ பதில் தெரியல பாஸ், Stage 2-ல கத்துக்குவேன்."
+        const val FALLBACK = "இதுக்கு இப்போ பதில் தெரியல பாஸ், இன்னும் கத்துக்குவேன்."
+        private const val SCRIPTS_ASSET = "mimi_scripts_ta.json"
+        private const val KIND_SCRIPT = "script"
     }
 }

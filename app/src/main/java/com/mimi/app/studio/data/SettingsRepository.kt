@@ -28,6 +28,8 @@ data class MimiSettings(
     val capsuleShown: Boolean = true,
     val capsuleShownOnLockScreen: Boolean = true,
     val capsulePositionReset: Boolean = false,
+    val onboardingDone: Boolean = false,
+    val pocoAutostartConfirmed: Boolean = false,
 )
 
 class SettingsRepository(context: Context) {
@@ -45,6 +47,8 @@ class SettingsRepository(context: Context) {
         val capsuleShown = booleanPreferencesKey("capsule_shown")
         val capsuleShownOnLockScreen = booleanPreferencesKey("capsule_shown_on_lock_screen")
         val capsulePositionReset = booleanPreferencesKey("capsule_position_reset")
+        val onboardingDone = booleanPreferencesKey("onboarding_done")
+        val pocoAutostartConfirmed = booleanPreferencesKey("poco_autostart_confirmed")
     }
 
     val settings: Flow<MimiSettings> = dataStore.data
@@ -68,6 +72,8 @@ class SettingsRepository(context: Context) {
                 capsuleShown = preferences[Keys.capsuleShown] ?: true,
                 capsuleShownOnLockScreen = preferences[Keys.capsuleShownOnLockScreen] ?: true,
                 capsulePositionReset = preferences[Keys.capsulePositionReset] ?: false,
+                onboardingDone = preferences[Keys.onboardingDone] ?: false,
+                pocoAutostartConfirmed = preferences[Keys.pocoAutostartConfirmed] ?: false,
             )
         }
 
@@ -90,6 +96,12 @@ class SettingsRepository(context: Context) {
 
     suspend fun setCapsulePositionReset(value: Boolean) =
         dataStore.edit { it[Keys.capsulePositionReset] = value }
+
+    suspend fun setOnboardingDone(value: Boolean) =
+        dataStore.edit { it[Keys.onboardingDone] = value }
+
+    suspend fun setPocoAutostartConfirmed(value: Boolean) =
+        dataStore.edit { it[Keys.pocoAutostartConfirmed] = value }
 
     suspend fun setModel(fileName: String, uri: String) = dataStore.edit { preferences ->
         preferences[Keys.chipFileName] = fileName

@@ -1,6 +1,12 @@
 package com.mimi.app.studio.ui
 
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -26,15 +32,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,24 +52,37 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mimi.app.studio.data.ChatMessageEntity
+import com.mimi.app.studio.permissions.PermissionId
+import com.mimi.app.studio.permissions.PermissionRepository
+import com.mimi.app.studio.permissions.PermissionState
 import com.mimi.app.studio.ui.theme.MimiBlack
 import com.mimi.app.studio.ui.theme.MimiCharcoal
 import com.mimi.app.studio.ui.theme.MimiCyan
+import com.mimi.app.studio.ui.theme.MimiGreen
 import com.mimi.app.studio.ui.theme.MimiTextPrimary
 import com.mimi.app.studio.ui.theme.MimiTextSecondary
+
+private const val VOICE_NOTE = "குரல் வசதி Commit 4-ல வரும் பாஸ்."
 
 @Composable
 fun MainScreen(
     viewModel: MimiViewModel,
     onOpenSettings: () -> Unit,
+    onOpenPermissions: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -68,13 +90,84 @@ fun MainScreen(
     val input by viewModel.input.collectAsStateWithLifecycle()
 
     var textMode by rememberSaveable { mutableStateOf(false) }
-    var voicePreviewActive by rememberSaveable { mutableStateOf(false) }
+    var refreshTick by rememberSaveable { mutableIntStateOf(0) }
+    var micRequestedOnce by rememberSaveable { mutableStateOf(false) }
+    var micPurpose by rememberSaveable { mutableStateOf("chat") }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val permissionRepository = remember(context) { PermissionRepository(context) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val micState = remember(refreshTick) {
+        permissionRepository.isGranted(PermissionId.MICROPHONE, false)
+    }
+    val notificationsState = remember(refreshTick) {
+        permissionRepository.isGranted(PermissionId.NOTIFICATIONS, false)
+    }
+    val essentialMissing = micState == PermissionState.MISSING ||
+        notificationsState == PermissionState.MISSING
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             viewModel.onModelPicked(uri)
         }
+    }
+
+    val micLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        refreshTick++
+        if (granted) {
+            if (micPurpose == "chat") {
+                viewModel.addMimiMessage(VOICE_NOTE)
+            }
+        } else if (micPurpose == "chat") {
+            val activity = context.findActivity()
+            val permanentlyDenied = !permissionRepository.shouldShowRationale(
+                activity,
+                Manifest.permission.RECORD_AUDIO,
+            )
+            if (permanentlyDenied) {
+                permissionRepository.openAppSettings(context)
+            }
+        }
+    }
+
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        refreshTick++
+    }
+
+    fun onMicTap() {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            viewModel.addMimiMessage(VOICE_NOTE)
+            return
+        }
+        val activity = context.findActivity()
+        val permanentlyDenied = micRequestedOnce &&
+            !permissionRepository.shouldShowRationale(activity, Manifest.permission.RECORD_AUDIO)
+        if (permanentlyDenied) {
+            permissionRepository.openAppSettings(context)
+            return
+        }
+        micPurpose = "chat"
+        micRequestedOnce = true
+        micLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     Column(
@@ -90,6 +183,30 @@ fun MainScreen(
             onActiveChange = viewModel::setActive,
             onSettingsClick = onOpenSettings,
         )
+
+        if (!settings.onboardingDone) {
+            OnboardingCard(
+                micGranted = micState == PermissionState.GRANTED,
+                notificationsGranted = notificationsState == PermissionState.GRANTED ||
+                    notificationsState == PermissionState.NOT_APPLICABLE,
+                onRequestMic = {
+                    micPurpose = "onboarding"
+                    micRequestedOnce = true
+                    micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                },
+                onRequestNotifications = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                },
+                onDismiss = { viewModel.setOnboardingDone(true) },
+                onOpenPermissions = onOpenPermissions,
+            )
+        }
+
+        if (essentialMissing) {
+            PermissionBanner(onClick = onOpenPermissions)
+        }
 
         Box(
             modifier = Modifier
@@ -114,21 +231,118 @@ fun MainScreen(
                 },
                 onKeyboardClick = {
                     textMode = false
-                    voicePreviewActive = false
                     keyboardController?.hide()
                 },
             )
         } else {
             VoiceInputBar(
                 greeting = settings.greetingText.trim().ifEmpty { "சொல்லுங்க பாஸ்" },
-                previewActive = voicePreviewActive,
-                onKeyboardClick = {
-                    textMode = true
-                    voicePreviewActive = false
-                },
-                onMicClick = { voicePreviewActive = !voicePreviewActive },
+                previewActive = false,
+                onKeyboardClick = { textMode = true },
+                onMicClick = { onMicTap() },
             )
         }
+    }
+}
+
+@Composable
+private fun OnboardingCard(
+    micGranted: Boolean,
+    notificationsGranted: Boolean,
+    onRequestMic: () -> Unit,
+    onRequestNotifications: () -> Unit,
+    onDismiss: () -> Unit,
+    onOpenPermissions: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(MimiCharcoal)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text = "Set up Mimi",
+            color = MimiTextPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "Step 1: allow microphone for voice. Step 2: allow notifications for reminders.",
+            color = MimiTextSecondary,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OnboardingStepButton(
+                label = if (micGranted) "Microphone granted" else "1. Allow microphone",
+                enabled = !micGranted,
+                onClick = onRequestMic,
+            )
+            Spacer(Modifier.width(8.dp))
+            OnboardingStepButton(
+                label = if (notificationsGranted) "Notifications granted" else "2. Allow notifications",
+                enabled = !notificationsGranted,
+                onClick = onRequestNotifications,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onOpenPermissions) {
+                Text("Permission Hub", color = MimiCyan, fontSize = 12.sp)
+            }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onDismiss) {
+                Text("Dismiss", color = MimiTextSecondary, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OnboardingStepButton(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (enabled) MimiCyan.copy(alpha = 0.16f) else Color.Transparent)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = label,
+            color = if (enabled) MimiCyan else MimiGreen,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+@Composable
+private fun PermissionBanner(onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF3A2A10))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Essential permission missing. Tap to open Permission Hub.",
+            color = Color(0xFFFBBF24),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
@@ -143,20 +357,20 @@ private fun MainTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 8.dp),
+            .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ModelChip(
             text = chipText,
             onClick = onChipClick,
-            modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.width(8.dp))
         ActiveToggle(
             active = active,
             onToggle = onActiveChange,
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(6.dp))
         GradientGear(onClick = onSettingsClick)
     }
 }
@@ -324,4 +538,10 @@ private fun KeyboardButton(
             modifier = Modifier.size(28.dp),
         )
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

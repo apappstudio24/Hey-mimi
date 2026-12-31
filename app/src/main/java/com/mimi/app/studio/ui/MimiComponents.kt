@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -71,6 +72,7 @@ import com.mimi.app.studio.ui.theme.MimiCyan
 import com.mimi.app.studio.ui.theme.MimiGreen
 import com.mimi.app.studio.ui.theme.MimiMagenta
 import com.mimi.app.studio.ui.theme.MimiTextPrimary
+import com.mimi.app.studio.ui.theme.MimiTextSecondary
 import com.mimi.app.studio.ui.theme.MimiViolet
 import kotlin.math.PI
 import kotlin.math.cos
@@ -86,18 +88,19 @@ fun ModelChip(
 ) {
     Row(
         modifier = modifier
-            .height(38.dp)
+            .height(32.dp)
+            .widthIn(max = 180.dp)
             .clip(RoundedCornerShape(50))
             .background(MimiCharcoal)
             .border(1.5.dp, MimiAccentBrush, RoundedCornerShape(50))
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = text,
             color = MimiTextPrimary,
-            fontSize = 13.5.sp,
+            fontSize = 12.sp,
             fontStyle = FontStyle.Italic,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -114,27 +117,30 @@ fun ActiveToggle(
 ) {
     Row(
         modifier = modifier
-            .height(38.dp)
+            .height(32.dp)
+            .width(84.dp)
             .clip(RoundedCornerShape(50))
             .background(MimiCharcoal)
             .border(1.5.dp, MimiAccentBrush, RoundedCornerShape(50))
             .clickable(role = Role.Switch) { onToggle(!active) }
             .semantics { contentDescription = if (active) "Mimi Active on" else "Mimi Active off" }
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
     ) {
         if (!active) {
             ToggleKnob(active = false)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
         }
         Text(
-            text = "Active",
-            color = MimiGreen,
-            fontSize = 13.sp,
+            text = if (active) "Active" else "Inactive",
+            color = if (active) MimiGreen else MimiTextSecondary,
+            fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
+            maxLines = 1,
         )
         if (active) {
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             ToggleKnob(active = true)
         }
     }
@@ -164,13 +170,13 @@ fun GradientGear(
 ) {
     Box(
         modifier = modifier
-            .size(44.dp)
+            .size(36.dp)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "Open settings" },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(28.dp)) {
+        Canvas(Modifier.size(24.dp)) {
             val brush = Brush.linearGradient(
                 colors = MimiAccentColors,
                 start = Offset.Zero,
@@ -446,7 +452,7 @@ fun MicButton(
     ) {
         Icon(
             imageVector = Icons.Rounded.Mic,
-            contentDescription = if (active) "Stop voice preview" else "Start voice preview",
+            contentDescription = if (active) "Stop listening" else "Talk to Mimi",
             tint = MimiCyan,
             modifier = Modifier.size(28.dp),
         )

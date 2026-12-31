@@ -52,6 +52,12 @@ interface PendingActionDao {
     @Insert
     suspend fun insert(action: PendingActionEntity): Long
 
+    @Query("SELECT * FROM pending_actions WHERE kind = :kind ORDER BY updated_at DESC, id DESC LIMIT 1")
+    suspend fun latestByKind(kind: String): PendingActionEntity?
+
+    @Query("DELETE FROM pending_actions WHERE kind = :kind")
+    suspend fun clearByKind(kind: String)
+
     @Query("DELETE FROM pending_actions")
     suspend fun clearAll()
 }
