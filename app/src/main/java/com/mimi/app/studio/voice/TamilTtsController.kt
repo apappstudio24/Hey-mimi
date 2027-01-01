@@ -25,6 +25,7 @@ class TamilTtsController(
     private var speed = 1.0f
     private var pendingText: String? = null
     private var warnedLanguage: String? = null
+    private var pendingTamilCheck: ((Boolean) -> Unit)? = null
 
     init {
         runOnMain { createEngine() }
@@ -39,6 +40,18 @@ class TamilTtsController(
     fun setSpeed(value: Float) {
         speed = value
         runOnMain { applySpeed() }
+    }
+
+    /** Calls isLanguageAvailable(Locale("ta", "IN")) and reports the result on the main thread. */
+    fun checkTamilAvailable(onResult: (Boolean) -> Unit) {
+        runOnMain {
+            val current = engine
+            if (!ready || current == null) {
+                pendingTamilCheck = onResult
+                return@runOnMain
+            }
+            onResult(isTamilInstalled(current))
+        }
     }
 
     fun speak(text: String) {
@@ -92,8 +105,20 @@ class TamilTtsController(
                         engine?.speak(queued, TextToSpeech.QUEUE_FLUSH, null, "mimi_reply")
                     }
                 }
+                val check = pendingTamilCheck
+                pendingTamilCheck = null
+                if (check != null) {
+                    val current = engine
+                    check(current != null && isTamilInstalled(current))
+                }
             }
         }
+    }
+
+    private fun isTamilInstalled(current: TextToSpeech): Boolean {
+        val result = runCatching { current.isLanguageAvailable(Locale("ta", "IN")) }
+            .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+        return result >= TextToSpeech.LANG_AVAILABLE
     }
 
     private fun applyLanguage() {

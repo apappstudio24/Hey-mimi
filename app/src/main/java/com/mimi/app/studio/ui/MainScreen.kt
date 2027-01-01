@@ -82,6 +82,8 @@ import com.mimi.app.studio.ui.theme.MimiTextPrimary
 import com.mimi.app.studio.ui.theme.MimiTextSecondary
 import com.mimi.app.studio.voice.TamilTtsController
 import com.mimi.app.studio.voice.VoiceInputController
+import com.mimi.app.studio.voice.VoiceStatus
+import com.mimi.app.studio.wake.AudioHandoffController
 
 @Composable
 fun MainScreen(
@@ -103,6 +105,7 @@ fun MainScreen(
     var partialText by remember { mutableStateOf("") }
     var rmsLevel by remember { mutableFloatStateOf(0f) }
     var showTtsInstallDialog by rememberSaveable { mutableStateOf(false) }
+    var voiceSettingsHint by remember { mutableStateOf(false) }
     var handledVoiceTick by rememberSaveable { mutableIntStateOf(0) }
     val keyboardController = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
@@ -118,6 +121,7 @@ fun MainScreen(
                     if (!listening) {
                         partialText = ""
                         rmsLevel = 0f
+                        AudioHandoffController.resumeAfterVoice()
                     }
                 }
 
@@ -131,14 +135,22 @@ fun MainScreen(
 
                 override fun onFinal(text: String) {
                     partialText = ""
+                    voiceSettingsHint = false
                     viewModel.sendMessage(text)
                 }
 
-                override fun onError(message: String) {
+                override fun onError(message: String, openVoiceSettings: Boolean) {
                     partialText = ""
+                    voiceSettingsHint = openVoiceSettings
                     viewModel.addMimiMessage(message)
-                    viewModel.logEvent("Voice", message, LogLevels.WARN)
                 }
+            },
+            log = { level, message ->
+                viewModel.logEvent(
+                    "VOICE",
+                    message,
+                    if (level == LogLevels.WARN) LogLevels.WARN else LogLevels.INFO,
+                )
             },
         )
     }
@@ -159,9 +171,14 @@ fun MainScreen(
     }
 
     LaunchedEffect(settings.voiceLanguage) {
-        val tamil = !settings.voiceLanguage.equals("English", ignoreCase = true)
-        voiceController.setLanguage(if (tamil) "ta-IN" else "en-IN")
-        ttsController.setLanguage(settings.voiceLanguage)
+        voiceController.setLanguage(VoiceStatus.recognizerLanguage(settings.voiceLanguage))
+        ttsController.setLanguage(VoiceStatus.ttsLanguage(settings.voiceLanguage))
+        ttsController.checkTamilAvailable { available ->
+            if (!available && !viewModel.ttsDialogShown) {
+                viewModel.ttsDialogShown = true
+                showTtsInstallDialog = true
+            }
+        }
     }
 
     LaunchedEffect(settings.ttsSpeed) {
@@ -326,6 +343,31 @@ fun MainScreen(
             }
         }
 
+        if (voiceSettingsHint) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF3A2A10))
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "குரல் offline pack இல்ல பாஸ்.",
+                    color = Color(0xFFFBBF24),
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = {
+                    voiceSettingsHint = false
+                    permissionRepository.openVoiceInputSettings()
+                }) {
+                    Text("Open voice settings", color = MimiCyan, fontSize = 12.sp)
+                }
+            }
+        }
+
         if (textMode) {
             TextInputBar(
                 value = input,
@@ -379,13 +421,7 @@ fun MainScreen(
             confirmButton = {
                 TextButton(onClick = {
                     showTtsInstallDialog = false
-                    runCatching {
-                        val intent = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
-                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        context.startActivity(intent)
-                    }.onFailure {
-                        viewModel.logEvent("TTS", "Install TTS data intent failed", LogLevels.WARN)
-                    }
+                    VoiceStatus.openTtsInstall(context)
                 }) {
                     Text("Install", color = MimiCyan, fontWeight = FontWeight.SemiBold)
                 }

@@ -64,7 +64,7 @@
     "call_prompt": [
       {
         "id": "call_prompt",
-        "trigger": ["கால் பண்ணு", "கால் பண்ணுங்க", "கால் பண்ணணும்", "அம்மாவை கூப்பிடு", "அழைப்பு", "அம்மாக்கு கால் பண்ணு", "கூப்பிடு", "call pannu", "call pannunga", "make a call", "call panu"],
+        "trigger": ["கால் பண்ணு", "கால் பண்ணுங்க", "கால் பண்ணணும்", "அம்மாவை கூப்பிடு", "அழைப்பு", "அம்மாக்கு கால் பண்ணு", "கூப்பிடு", "call", "கால்", "call pannu", "call pannunga", "make a call", "call panu"],
         "reply": "யாருக்கு கால் பண்ணணும் பாஸ்?",
         "ask": true,
         "answerKey": "name",
@@ -101,7 +101,7 @@
       {
         "id": "call_confirmed",
         "trigger": [],
-        "reply": "சரி பாஸ், {name}-க்கு கால் பண்ணணும். ஆனா இப்போ கால் வைக்க முடியாது பாஸ், அது அடுத்த update-ல வரும்."
+        "reply": "சரி பாஸ், {name}-க்கு கால் பண்றேன்."
       },
       {
         "id": "call_confirm_retry",

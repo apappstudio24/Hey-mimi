@@ -2,6 +2,7 @@ package com.mimi.app.studio.voice
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -11,23 +12,26 @@ import android.speech.SpeechRecognizer
 
 /**
  * Wraps Android SpeechRecognizer. All recognizer calls run on the main thread.
+ * Offline first: prefers the on-device recognizer when the phone supports it.
  */
 class VoiceInputController(
     context: Context,
     private val listener: Listener,
+    private val log: (level: String, message: String) -> Unit = { _, _ -> },
 ) {
     interface Listener {
         fun onListeningChanged(listening: Boolean)
         fun onPartial(text: String)
         fun onLevel(level: Float)
         fun onFinal(text: String)
-        fun onError(message: String)
+        fun onError(message: String, openVoiceSettings: Boolean)
     }
 
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
-    private var languageTag = "ta-IN"
+    private var onDevice = false
+    private var languageTag = "en-IN"
     private var listening = false
 
     fun setLanguage(tag: String) {
@@ -75,9 +79,7 @@ class VoiceInputController(
 
     private fun startOnMain() {
         val created = runCatching {
-            val existing = recognizer ?: SpeechRecognizer
-                .createSpeechRecognizer(appContext)
-                .also { recognizer = it }
+            val existing = recognizer ?: createRecognizer().also { recognizer = it }
             existing.setRecognitionListener(recognitionListener)
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(
@@ -88,8 +90,10 @@ class VoiceInputController(
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
             }
+            log("INFO", "start lang=$languageTag onDevice=$onDevice preferOffline=true")
             listening = true
             listener.onListeningChanged(true)
             existing.startListening(intent)
@@ -97,8 +101,19 @@ class VoiceInputController(
         if (created.isFailure) {
             listening = false
             listener.onListeningChanged(false)
-            listener.onError(MSG_ERROR_GENERIC)
+            listener.onError(MSG_GENERIC, false)
         }
+    }
+
+    private fun createRecognizer(): SpeechRecognizer {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)
+        ) {
+            onDevice = true
+            return SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
+        }
+        onDevice = false
+        return SpeechRecognizer.createSpeechRecognizer(appContext)
     }
 
     private fun finish() {
@@ -126,15 +141,17 @@ class VoiceInputController(
         }
 
         override fun onError(error: Int) {
+            val (message, openVoiceSettings) = errorMessage(error)
+            log("WARN", "error=$error name=${errorName(error)} -> $message")
             finish()
-            listener.onError(errorMessage(error))
+            listener.onError(message, openVoiceSettings)
         }
 
         override fun onResults(results: Bundle?) {
             val text = firstResult(results).orEmpty()
             finish()
             if (text.isBlank()) {
-                listener.onError(MSG_NO_SPEECH)
+                listener.onError(MSG_NO_SPEECH, false)
             } else {
                 listener.onFinal(text)
             }
@@ -154,31 +171,43 @@ class VoiceInputController(
         return list?.firstOrNull()?.trim()
     }
 
-    private fun errorMessage(error: Int): String = when (error) {
-        SpeechRecognizer.ERROR_NO_MATCH,
-        SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
-        -> MSG_NO_SPEECH
-
+    private fun errorMessage(error: Int): Pair<String, Boolean> = when (error) {
         SpeechRecognizer.ERROR_NETWORK,
         SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
-        SpeechRecognizer.ERROR_SERVER,
-        -> MSG_NETWORK
+        -> MSG_NETWORK to true
 
         SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
         SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
-        -> MSG_LANGUAGE
+        -> MSG_LANGUAGE to false
 
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
-        -> MSG_BUSY
+        SpeechRecognizer.ERROR_NO_MATCH,
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
+        -> MSG_NO_SPEECH to false
 
-        else -> MSG_ERROR_GENERIC
+        else -> MSG_GENERIC to false
+    }
+
+    private fun errorName(error: Int): String = when (error) {
+        SpeechRecognizer.ERROR_NETWORK -> "ERROR_NETWORK"
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "ERROR_NETWORK_TIMEOUT"
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> "ERROR_LANGUAGE_NOT_SUPPORTED"
+        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE -> "ERROR_LANGUAGE_UNAVAILABLE"
+        SpeechRecognizer.ERROR_NO_MATCH -> "ERROR_NO_MATCH"
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "ERROR_SPEECH_TIMEOUT"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "ERROR_RECOGNIZER_BUSY"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "ERROR_INSUFFICIENT_PERMISSIONS"
+        SpeechRecognizer.ERROR_CLIENT -> "ERROR_CLIENT"
+        SpeechRecognizer.ERROR_SERVER -> "ERROR_SERVER"
+        SpeechRecognizer.ERROR_AUDIO -> "ERROR_AUDIO"
+        else -> "ERROR_OTHER"
     }
 
     companion object {
-        const val MSG_NO_SPEECH = "பாஸ், பேச்சு கேக்கல. இன்னொரு தடவை சொல்லுங்க."
-        const val MSG_NETWORK = "நெட்வொர்க் இல்ல பாஸ், குரல் புரியல."
-        const val MSG_LANGUAGE = "இந்த மொழி குரல் வசதி இந்த போன்ல இல்ல பாஸ்."
-        const val MSG_BUSY = "குரல் சேவை பிசியா இருக்கு பாஸ். சின்ன நேரம் கழிச்சு முயற்சி பண்ணுங்க."
-        const val MSG_ERROR_GENERIC = "குரல் கேக்கல பாஸ். மறுபடி முயற்சி பண்ணுங்க."
+        const val MSG_NO_SPEECH = "குரல் கேக்கல பாஸ், மறுபடி சொல்லுங்க."
+        const val MSG_NETWORK =
+            "இணையம் இல்ல பாஸ். குரல் offline pack-ஐ Settings-ல install பண்ணுங்க."
+        const val MSG_LANGUAGE =
+            "இந்த மொழி குரல் pack போன்ல இல்ல பாஸ். Settings-ல மொழியை மாத்துங்க."
+        const val MSG_GENERIC = "குரல் வேலை செய்யல பாஸ்."
     }
 }

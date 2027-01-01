@@ -54,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +70,9 @@ import com.mimi.app.studio.ui.theme.MimiCyan
 import com.mimi.app.studio.ui.theme.MimiMagenta
 import com.mimi.app.studio.ui.theme.MimiTextPrimary
 import com.mimi.app.studio.ui.theme.MimiTextSecondary
+import com.mimi.app.studio.voice.VoiceStatus
+import com.mimi.app.studio.wake.MimiWakeService
+import com.mimi.app.studio.wake.WakeWordConfig
 import java.util.Locale
 
 @Composable
@@ -81,6 +85,15 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val modelStatus by viewModel.modelStatus.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var tamilInstalled by remember { mutableStateOf<Boolean?>(null) }
+    val offlineSpeechReady = remember { VoiceStatus.isOfflineSpeechReady(context) }
+    val wakeConfigured = remember { WakeWordConfig.isConfigured(context) }
+    val wakeRunning = MimiWakeService.isRunning
+    LaunchedEffect(Unit) {
+        VoiceStatus.isTamilVoiceInstalled(context) { installed -> tamilInstalled = installed }
+    }
     var confirmClearChat by remember { mutableStateOf(false) }
     var confirmResetMimi by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -148,9 +161,7 @@ fun SettingsScreen(
                         onValueChange = viewModel::setGreeting,
                     )
                     SettingDivider()
-                    OptionSetting(
-                        title = "Voice language",
-                        options = listOf("Tamil", "English"),
+                    VoiceLanguageSetting(
                         selected = settings.voiceLanguage,
                         onSelect = viewModel::setVoiceLanguage,
                     )
@@ -158,6 +169,15 @@ fun SettingsScreen(
                     TtsSpeedSetting(
                         speed = settings.ttsSpeed,
                         onCommit = viewModel::setTtsSpeed,
+                    )
+                    SettingDivider()
+                    VoiceStatusBlock(
+                        offlineSpeechReady = offlineSpeechReady,
+                        tamilInstalled = tamilInstalled,
+                        wakeConfigured = wakeConfigured,
+                        wakeActive = settings.active && wakeRunning,
+                        onOpenVoiceSettings = { VoiceStatus.openVoiceInputSettings(context) },
+                        onInstallTamil = { VoiceStatus.openTtsInstall(context) },
                     )
                 }
             }
@@ -217,6 +237,11 @@ fun SettingsScreen(
                             Text("Clear", fontWeight = FontWeight.Medium)
                         }
                     }
+                    SettingDivider()
+                    SettingRow(
+                        title = "Model status",
+                        subtitle = modelStatus,
+                    ) {}
                     SettingDivider()
                     NavigationRow(
                         title = "Preset models",
@@ -437,6 +462,104 @@ private fun OptionSetting(
             }
         }
     }
+}
+
+@Composable
+private fun VoiceLanguageSetting(
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+    ) {
+        Text(
+            text = "Voice language",
+            color = MimiTextPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Spacer(Modifier.height(8.dp))
+        VoiceStatus.voiceLanguageOptions.forEach { option ->
+            val isSelected = option.equals(selected, ignoreCase = true)
+            val shape = RoundedCornerShape(50)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 3.dp)
+                    .height(38.dp)
+                    .clip(shape)
+                    .background(if (isSelected) MimiBlue.copy(alpha = 0.26f) else Color.Transparent)
+                    .border(
+                        width = 1.dp,
+                        color = if (isSelected) MimiCyan else Color.White.copy(alpha = 0.10f),
+                        shape = shape,
+                    )
+                    .clickable(role = Role.RadioButton) { onSelect(option) },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = VoiceStatus.label(option),
+                    color = if (isSelected) MimiTextPrimary else MimiTextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceStatusBlock(
+    offlineSpeechReady: Boolean,
+    tamilInstalled: Boolean?,
+    wakeConfigured: Boolean,
+    wakeActive: Boolean,
+    onOpenVoiceSettings: () -> Unit,
+    onInstallTamil: () -> Unit,
+) {
+    SettingRow(
+        title = "Speech recognizer",
+        subtitle = if (offlineSpeechReady) "Offline ready" else "Needs internet",
+    ) {
+        if (!offlineSpeechReady) {
+            TextButton(
+                onClick = onOpenVoiceSettings,
+                colors = ButtonDefaults.textButtonColors(contentColor = MimiCyan),
+            ) {
+                Text("Open", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+            }
+        }
+    }
+    SettingDivider()
+    SettingRow(
+        title = "Tamil voice",
+        subtitle = when (tamilInstalled) {
+            true -> "Installed"
+            false -> "Missing"
+            null -> "Checking..."
+        },
+    ) {
+        if (tamilInstalled == false) {
+            TextButton(
+                onClick = onInstallTamil,
+                colors = ButtonDefaults.textButtonColors(contentColor = MimiCyan),
+            ) {
+                Text("Install", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+            }
+        }
+    }
+    SettingDivider()
+    SettingRow(
+        title = "Wake word",
+        subtitle = when {
+            !wakeConfigured -> "Wake word not configured"
+            wakeActive -> "Listening"
+            else -> "Ready"
+        },
+    ) {}
 }
 
 @Composable

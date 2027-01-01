@@ -14,8 +14,12 @@ import com.mimi.app.studio.data.ChatMessageEntity
 import com.mimi.app.studio.data.LogEntity
 import com.mimi.app.studio.data.LogLevels
 import com.mimi.app.studio.data.MimiSettings
+import com.mimi.app.studio.llm.LlmEngine
+import com.mimi.app.studio.llm.MediaPipeLlmEngine
 import com.mimi.app.studio.reply.ReplyEngine
 import com.mimi.app.studio.reply.RuleReplyEngine
+import com.mimi.app.studio.wake.MimiWakeService
+import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -26,6 +30,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -35,13 +40,19 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
     private val settingsRepository = app.settingsRepository
     private val chatRepository = app.chatRepository
     private val logRepository = app.logRepository
+    private val llmEngine: LlmEngine = MediaPipeLlmEngine(app)
     private val replyEngine: ReplyEngine =
         RuleReplyEngine(
             app,
             app.database.pendingActionDao(),
             app.database.reminderDao(),
             app.logRepository,
+            llmEngine,
+            app.database.behaviorRuleDao(),
         )
+
+    private val _modelStatus = MutableStateFlow(MODEL_NOT_LOADED)
+    val modelStatus: StateFlow<String> = _modelStatus.asStateFlow()
 
     val settings: StateFlow<MimiSettings> = settingsRepository.settings.stateIn(
         scope = viewModelScope,
@@ -82,6 +93,10 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
     init {
         viewModelScope.launch {
             logRepository.log(LogLevels.INFO, "App", "Mimi started")
+            val saved = settingsRepository.settings.first()
+            if (saved.chipFileName.isNotBlank()) {
+                loadModel(saved.chipFileName, saved.chipUri)
+            }
         }
     }
 
@@ -140,6 +155,14 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
 
     fun onModelPicked(uri: Uri) {
         viewModelScope.launch {
+            val fileName = withContext(Dispatchers.IO) { resolveDisplayName(uri) }
+            if (!fileName.endsWith(".task", ignoreCase = true)) {
+                logRepository.log(LogLevels.WARN, "Model", "Rejected model format: $fileName")
+                chatRepository.addMessage("mimi", MODEL_FORMAT_MSG)
+                logRepository.log(LogLevels.INFO, "Chat", "Mimi: $MODEL_FORMAT_MSG")
+                _speech.tryEmit(MODEL_FORMAT_MSG)
+                return@launch
+            }
             runCatching {
                 app.contentResolver.takePersistableUriPermission(
                     uri,
@@ -152,9 +175,9 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
                     "Could not persist file permission: ${error.message ?: "unknown error"}",
                 )
             }
-            val fileName = withContext(Dispatchers.IO) { resolveDisplayName(uri) }
             settingsRepository.setModel(fileName, uri.toString())
             logRepository.log(LogLevels.INFO, "Model", "Selected model: $fileName")
+            loadModel(fileName, uri.toString())
         }
     }
 
@@ -169,13 +192,56 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
                     )
                 }
             }
+            llmEngine.close()
+            _modelStatus.value = MODEL_NOT_LOADED
             settingsRepository.clearModel()
             logRepository.log(LogLevels.INFO, "Model", "Selected model cleared")
         }
     }
 
+    private suspend fun loadModel(fileName: String, uri: String) {
+        if (!fileName.endsWith(".task", ignoreCase = true)) {
+            _modelStatus.value = MODEL_NOT_LOADED
+            return
+        }
+        _modelStatus.value = MODEL_LOADING
+        logRepository.log(LogLevels.INFO, "Model", "Model load started: $fileName")
+        val path = withContext(Dispatchers.IO) { privateModelFile(uri) }
+        if (path == null) {
+            _modelStatus.value = MODEL_FAILED
+            logRepository.log(LogLevels.ERROR, "Model", "Model load failed: $fileName (file not readable)")
+            return
+        }
+        val loaded = llmEngine.load(path)
+        if (loaded) {
+            _modelStatus.value = MODEL_LOADED
+            logRepository.log(LogLevels.INFO, "Model", "Model loaded: $fileName")
+        } else {
+            _modelStatus.value = MODEL_FAILED
+            logRepository.log(LogLevels.ERROR, "Model", "Model load failed: $fileName")
+        }
+    }
+
+    private fun privateModelFile(uri: String): String? {
+        return runCatching {
+            val parsed = Uri.parse(uri)
+            if (parsed.scheme == "file") return parsed.path
+            val target = File(app.filesDir, "selected_model.task")
+            val input = app.contentResolver.openInputStream(parsed) ?: return null
+            input.use { source ->
+                target.outputStream().use { output -> source.copyTo(output) }
+            }
+            target.absolutePath
+        }.getOrNull()
+    }
+
     fun setActive(value: Boolean) = updateSetting("Mimi Active", value.toString()) {
         settingsRepository.setActive(value)
+        if (value) {
+            MimiWakeService.start(app)
+        } else {
+            MimiWakeService.stop(app)
+        }
     }
 
     fun setSensitivity(value: String) = updateSetting("Wake sensitivity", value) {
@@ -275,6 +341,13 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
     }
 
     companion object {
+        const val MODEL_NOT_LOADED = "Not loaded"
+        const val MODEL_LOADING = "Loading..."
+        const val MODEL_LOADED = "Loaded"
+        const val MODEL_FAILED = "Load failed"
+        const val MODEL_FORMAT_MSG =
+            "இந்த வடிவம் இப்போ ஆதரவு இல்ல பாஸ், .task மாடல் தேவை."
+
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as MimiApp

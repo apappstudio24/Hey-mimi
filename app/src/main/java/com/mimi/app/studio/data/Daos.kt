@@ -55,6 +55,9 @@ interface BehaviorRuleDao {
     @Insert
     suspend fun insert(rule: BehaviorRuleEntity): Long
 
+    @Query("SELECT * FROM behavior_rules WHERE enabled = 1")
+    suspend fun enabled(): List<BehaviorRuleEntity>
+
     @Query("DELETE FROM behavior_rules")
     suspend fun clearAll()
 }

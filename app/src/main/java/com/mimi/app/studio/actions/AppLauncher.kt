@@ -3,7 +3,9 @@ package com.mimi.app.studio.actions
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
+import java.net.URLEncoder
 import java.util.Locale
 
 /**
@@ -90,6 +92,15 @@ object AppLauncher {
         }
     }
 
+    private val youtubeWords = setOf("youtube", "யூடியூப்", "யூடியூப்ல", "யூடியூப்பில்", "யூடியூபில்")
+
+    private val youtubeStopWords = setOf(
+        "open", "youtube", "யூடியூப்", "யூடியூப்ல", "யூடியூப்பில்", "யூடியூபில்",
+        "search", "தேடு", "தேடுங்க", "தேடணும்", "தேடி", "தேட",
+        "pannu", "panu", "பண்ணு", "பணு", "பண்ணுங்க",
+        "la", "ல", "in", "on", "the", "please", "for", "me",
+    )
+
     fun match(input: String): Target? {
         val compact = normalize(input)
         if (compact.isEmpty()) return null
@@ -101,6 +112,56 @@ object AppLauncher {
                 compact.contains(" $trigger ") ||
                 (trigger.any { it.code > 127 } && compact.contains(trigger))
         }?.first
+    }
+
+    /**
+     * Returns the YouTube search query for commands such as "open YouTube search song",
+     * "youtube la song search pannu" and "யூடியூப்ல <query> தேடு". Returns null when the
+     * input is not a YouTube search command.
+     */
+    fun matchYouTubeSearch(input: String): String? {
+        val lowered = input.lowercase(Locale.ROOT)
+        val tokens = lowered.split(Regex("[\\s,.;:!?\"']+")).filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return null
+        val compact = normalize(input)
+        val hasYouTube = tokens.any { normalize(it) in youtubeWords } ||
+            compact.contains("youtube") || compact.contains("யூடியூப்")
+        if (!hasYouTube) return null
+        val hasSearch = compact.contains("search") || compact.contains("தேட")
+        if (!hasSearch) return null
+        val query = compact.split(" ")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it !in youtubeStopWords }
+            .joinToString(" ")
+        return query.takeIf { it.isNotBlank() }
+    }
+
+    /** Opens YouTube search results. Falls back to the browser when YouTube is not installed. */
+    fun openYouTubeSearch(context: Context, query: String): Boolean {
+        val encoded = runCatching { URLEncoder.encode(query, "UTF-8") }.getOrNull() ?: query
+        val url = "https://www.youtube.com/results?search_query=$encoded"
+        val youtube = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            setPackage("com.google.android.youtube")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val opened = try {
+            context.startActivity(youtube)
+            true
+        } catch (error: ActivityNotFoundException) {
+            false
+        } catch (error: Exception) {
+            false
+        }
+        if (opened) return true
+        val browser = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(browser)
+            true
+        } catch (error: Exception) {
+            false
+        }
     }
 
     /**

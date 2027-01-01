@@ -1,28 +1,6 @@
 {
   "models": [
     {
-      "id": "gemma-2-2b-it-q4km",
-      "name": "Gemma 2 2B IT (Q4_K_M)",
-      "purpose": "chat",
-      "type": "model",
-      "size_mb": 1630,
-      "url": "https://huggingface.co/bartowski/gemma-2-2b-it-GGUF/resolve/main/gemma-2-2b-it-Q4_K_M.gguf",
-      "file_name": "gemma-2-2b-it-Q4_K_M.gguf",
-      "verified": false,
-      "notes": "The same GGUF file you already picked. The URL must be checked before use."
-    },
-    {
-      "id": "qwen2-1_5b-instruct-q4km",
-      "name": "Qwen2 1.5B Instruct (Q4_K_M)",
-      "purpose": "chat",
-      "type": "model",
-      "size_mb": 1120,
-      "url": "https://huggingface.co/bartowski/Qwen2-1.5B-Instruct-GGUF/resolve/main/Qwen2-1.5B-Instruct-Q4_K_M.gguf",
-      "file_name": "Qwen2-1.5B-Instruct-Q4_K_M.gguf",
-      "verified": false,
-      "notes": "A smaller chat option for low RAM phones. The URL must be checked before use."
-    },
-    {
       "id": "system-voice-ta",
       "name": "Android Tamil voice (system)",
       "purpose": "voice",

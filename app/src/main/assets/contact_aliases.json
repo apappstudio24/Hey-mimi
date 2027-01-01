@@ -1,0 +1,28 @@
+{
+  "groups": [
+    {
+      "name": "mom",
+      "aliases": ["mom", "amma", "ammi", "mummy", "maa", "அம்மா", "அம்மாவை", "அம்மாக்கு"]
+    },
+    {
+      "name": "dad",
+      "aliases": ["dad", "daddy", "appa", "அப்பா", "அப்பாவை", "அப்பாக்கு"]
+    },
+    {
+      "name": "wife",
+      "aliases": ["wife", "pondatti", "மனைவி"]
+    },
+    {
+      "name": "husband",
+      "aliases": ["husband", "purushan", "கணவன்"]
+    },
+    {
+      "name": "brother",
+      "aliases": ["brother", "anna", "thambi", "அண்ணன்", "அண்ணா", "தம்பி"]
+    },
+    {
+      "name": "sister",
+      "aliases": ["sister", "akka", "thangachi", "அக்கா", "தங்கை", "தங்கச்சி"]
+    }
+  ]
+}
