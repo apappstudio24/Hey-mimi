@@ -1,6 +1,7 @@
 package com.mimi.app.studio.reply
 
 import android.content.Context
+import com.mimi.app.studio.actions.AppLauncher
 import com.mimi.app.studio.data.PendingActionDao
 import com.mimi.app.studio.data.PendingActionEntity
 import java.time.LocalDate
@@ -31,11 +32,47 @@ class RuleReplyEngine(
             if (continued != null) return continued
         }
 
+        val appTarget = AppLauncher.match(text)
+        if (appTarget != null) {
+            return AppLauncher.open(appContext, appTarget)
+        }
+
         val matched = matchTrigger(compact)
         if (matched != null) {
+            if (matched.category == "call_prompt") {
+                val name = extractCallName(text)
+                if (name != null) {
+                    return startCallConfirm(name)
+                }
+            }
             return startScript(matched)
         }
         return builtInReply(text, compact)
+    }
+
+    private suspend fun startCallConfirm(name: String): String {
+        val confirmScript = byId["call_confirm"]
+        val answers = mapOf("name" to name)
+        savePending("call_confirm", answers)
+        return render(confirmScript?.reply ?: "{name}-க்கு கால் பண்ணவா?", answers)
+    }
+
+    private fun extractCallName(input: String): String? {
+        val compact = normalize(input)
+        if (compact.isEmpty()) return null
+        val words = compact.split(" ")
+            .filter { it.isNotBlank() && it !in CALL_STRIP_WORDS }
+            .toMutableList()
+        if (words.isEmpty()) return null
+        val last = words.last()
+        for (suffix in CALL_SUFFIXES) {
+            if (last.length > suffix.length && last.endsWith(suffix)) {
+                words[words.size - 1] = last.removeSuffix(suffix)
+                break
+            }
+        }
+        val name = words.joinToString(" ").trim()
+        return name.takeIf { it.length >= 2 }
     }
 
     private suspend fun startScript(script: ScriptEntry): String {
@@ -70,10 +107,19 @@ class RuleReplyEngine(
                 val target = script.confirmScript?.let { byId[it] }
                 return render(target?.reply ?: script.reply, answers)
             }
+            if (isNewCommand(text, compact)) {
+                clearPending()
+                return null
+            }
             return render(script.reply, answers)
         }
 
         if (!script.ask) {
+            clearPending()
+            return null
+        }
+
+        if (isNewCommand(text, compact)) {
             clearPending()
             return null
         }
@@ -90,6 +136,11 @@ class RuleReplyEngine(
             clearPending()
         }
         return render(next.reply, answers)
+    }
+
+    private fun isNewCommand(text: String, compact: String): Boolean {
+        if (AppLauncher.match(text) != null) return true
+        return matchTrigger(compact) != null
     }
 
     private suspend fun savePending(scriptId: String, answers: Map<String, String>) {
@@ -285,5 +336,13 @@ class RuleReplyEngine(
         const val FALLBACK = "இதுக்கு இப்போ பதில் தெரியல பாஸ், இன்னும் கத்துக்குவேன்."
         private const val SCRIPTS_ASSET = "mimi_scripts_ta.json"
         private const val KIND_SCRIPT = "script"
+        private val CALL_STRIP_WORDS = setOf(
+            "கூப்பிடு", "கூப்பிடுங்க", "கூப்பிடணும்",
+            "கால்", "பண்ணு", "பண்ணுங்க", "பண்ணணும்",
+            "அழைப்பு", "அழை", "போன்", "தயவுசெய்து",
+            "call", "pannu", "pannunga", "pannava", "pannanuma",
+            "make", "phone", "a", "please",
+        )
+        private val CALL_SUFFIXES = listOf("க்கு", "வை", "ஐ", "ை", "உ", "ிடம்", "கிட்ட")
     }
 }

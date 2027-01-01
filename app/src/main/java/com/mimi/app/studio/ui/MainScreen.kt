@@ -4,7 +4,9 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.speech.tts.TextToSpeech
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -34,6 +36,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Keyboard
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -43,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +70,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mimi.app.studio.data.ChatMessageEntity
+import com.mimi.app.studio.data.LogLevels
 import com.mimi.app.studio.permissions.PermissionId
 import com.mimi.app.studio.permissions.PermissionRepository
 import com.mimi.app.studio.permissions.PermissionState
@@ -75,8 +80,8 @@ import com.mimi.app.studio.ui.theme.MimiCyan
 import com.mimi.app.studio.ui.theme.MimiGreen
 import com.mimi.app.studio.ui.theme.MimiTextPrimary
 import com.mimi.app.studio.ui.theme.MimiTextSecondary
-
-private const val VOICE_NOTE = "குரல் வசதி Commit 4-ல வரும் பாஸ்."
+import com.mimi.app.studio.voice.TamilTtsController
+import com.mimi.app.studio.voice.VoiceInputController
 
 @Composable
 fun MainScreen(
@@ -93,10 +98,86 @@ fun MainScreen(
     var refreshTick by rememberSaveable { mutableIntStateOf(0) }
     var micRequestedOnce by rememberSaveable { mutableStateOf(false) }
     var micPurpose by rememberSaveable { mutableStateOf("chat") }
+    var isListening by remember { mutableStateOf(false) }
+    var partialText by remember { mutableStateOf("") }
+    var rmsLevel by remember { mutableFloatStateOf(0f) }
+    var showTtsInstallDialog by rememberSaveable { mutableStateOf(false) }
     val keyboardController = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val permissionRepository = remember(context) { PermissionRepository(context) }
+
+    val voiceController = remember {
+        VoiceInputController(
+            context,
+            object : VoiceInputController.Listener {
+                override fun onListeningChanged(listening: Boolean) {
+                    isListening = listening
+                    if (!listening) {
+                        partialText = ""
+                        rmsLevel = 0f
+                    }
+                }
+
+                override fun onPartial(text: String) {
+                    partialText = text
+                }
+
+                override fun onLevel(level: Float) {
+                    rmsLevel = level
+                }
+
+                override fun onFinal(text: String) {
+                    partialText = ""
+                    viewModel.sendMessage(text)
+                }
+
+                override fun onError(message: String) {
+                    partialText = ""
+                    viewModel.addMimiMessage(message)
+                    viewModel.logEvent("Voice", message, LogLevels.WARN)
+                }
+            },
+        )
+    }
+
+    val ttsController = remember {
+        TamilTtsController(
+            context,
+            object : TamilTtsController.Listener {
+                override fun onLanguageUnavailable(language: String) {
+                    viewModel.logEvent("TTS", "Language not available: $language", LogLevels.WARN)
+                    if (!viewModel.ttsDialogShown) {
+                        viewModel.ttsDialogShown = true
+                        showTtsInstallDialog = true
+                    }
+                }
+            },
+        )
+    }
+
+    LaunchedEffect(settings.voiceLanguage) {
+        val tamil = !settings.voiceLanguage.equals("English", ignoreCase = true)
+        voiceController.setLanguage(if (tamil) "ta-IN" else "en-IN")
+        ttsController.setLanguage(settings.voiceLanguage)
+    }
+
+    LaunchedEffect(settings.ttsSpeed) {
+        ttsController.setSpeed(settings.ttsSpeed)
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.speech.collect { reply ->
+            ttsController.speak(reply)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            voiceController.destroy()
+            ttsController.shutdown()
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -123,13 +204,25 @@ fun MainScreen(
         }
     }
 
+    fun startListening() {
+        if (!voiceController.isAvailable()) {
+            viewModel.addMimiMessage("இந்த போன்ல குரல் அங்கீகாரம் இல்ல பாஸ்.")
+            viewModel.logEvent("Voice", "Speech recognizer not available on this device", LogLevels.WARN)
+            return
+        }
+        ttsController.stop()
+        partialText = ""
+        rmsLevel = 0f
+        voiceController.start()
+    }
+
     val micLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         refreshTick++
         if (granted) {
             if (micPurpose == "chat") {
-                viewModel.addMimiMessage(VOICE_NOTE)
+                startListening()
             }
         } else if (micPurpose == "chat") {
             val activity = context.findActivity()
@@ -150,12 +243,16 @@ fun MainScreen(
     }
 
     fun onMicTap() {
+        if (isListening) {
+            voiceController.stop()
+            return
+        }
         val granted = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.RECORD_AUDIO,
         ) == PackageManager.PERMISSION_GRANTED
         if (granted) {
-            viewModel.addMimiMessage(VOICE_NOTE)
+            startListening()
             return
         }
         val activity = context.findActivity()
@@ -237,11 +334,59 @@ fun MainScreen(
         } else {
             VoiceInputBar(
                 greeting = settings.greetingText.trim().ifEmpty { "சொல்லுங்க பாஸ்" },
-                previewActive = false,
-                onKeyboardClick = { textMode = true },
+                listening = isListening,
+                partialText = partialText,
+                level = rmsLevel,
+                onKeyboardClick = {
+                    voiceController.cancel()
+                    textMode = true
+                },
                 onMicClick = { onMicTap() },
             )
         }
+    }
+
+    if (showTtsInstallDialog) {
+        AlertDialog(
+            onDismissRequest = { showTtsInstallDialog = false },
+            containerColor = MimiCharcoal,
+            titleContentColor = MimiTextPrimary,
+            textContentColor = MimiTextSecondary,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = "Voice data missing",
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            },
+            text = {
+                Text(
+                    text = "இந்த போன்ல தமிழ் குரல் பேக் இல்ல பாஸ். இன்ஸ்டால் பண்ணினா மிமி தமிழ்ல பேசும்.",
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showTtsInstallDialog = false
+                    runCatching {
+                        val intent = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(intent)
+                    }.onFailure {
+                        viewModel.logEvent("TTS", "Install TTS data intent failed", LogLevels.WARN)
+                    }
+                }) {
+                    Text("Install", color = MimiCyan, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTtsInstallDialog = false }) {
+                    Text("Later", color = MimiTextSecondary)
+                }
+            },
+        )
     }
 }
 
@@ -418,7 +563,9 @@ private fun ChatList(messages: List<ChatMessageEntity>) {
 @Composable
 private fun VoiceInputBar(
     greeting: String,
-    previewActive: Boolean,
+    listening: Boolean,
+    partialText: String,
+    level: Float,
     onKeyboardClick: () -> Unit,
     onMicClick: () -> Unit,
 ) {
@@ -435,12 +582,14 @@ private fun VoiceInputBar(
         Spacer(Modifier.width(10.dp))
         VoicePill(
             greeting = greeting,
-            active = previewActive,
+            active = listening,
+            partialText = partialText,
+            level = level,
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(10.dp))
         MicButton(
-            active = previewActive,
+            active = listening,
             onClick = onMicClick,
         )
     }

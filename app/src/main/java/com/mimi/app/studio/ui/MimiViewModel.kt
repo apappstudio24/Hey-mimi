@@ -19,9 +19,12 @@ import com.mimi.app.studio.reply.RuleReplyEngine
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -49,6 +52,11 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
 
     private val _input = MutableStateFlow("")
     val input: StateFlow<String> = _input.asStateFlow()
+
+    private val _speech = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val speech: SharedFlow<String> = _speech.asSharedFlow()
+
+    var ttsDialogShown: Boolean = false
 
     private val _logFilter = MutableStateFlow(LogLevels.FILTER_ALL)
     val logFilter: StateFlow<String> = _logFilter.asStateFlow()
@@ -80,12 +88,19 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
         val text = _input.value.trim()
         if (text.isEmpty()) return
         _input.value = ""
+        sendMessage(text)
+    }
+
+    fun sendMessage(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
         viewModelScope.launch {
-            logRepository.log(LogLevels.INFO, "Chat", "User: $text")
-            chatRepository.addMessage("user", text)
-            val reply = replyEngine.reply(text)
+            logRepository.log(LogLevels.INFO, "Chat", "User: $clean")
+            chatRepository.addMessage("user", clean)
+            val reply = replyEngine.reply(clean)
             chatRepository.addMessage("mimi", reply)
             logRepository.log(LogLevels.INFO, "Chat", "Mimi: $reply")
+            _speech.tryEmit(reply)
         }
     }
 

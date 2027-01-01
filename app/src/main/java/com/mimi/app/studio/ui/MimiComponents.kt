@@ -324,6 +324,7 @@ fun ChatBubble(
 @Composable
 fun GradientWaveform(
     active: Boolean,
+    level: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
     val phase = if (active) {
@@ -355,7 +356,11 @@ fun GradientWaveform(
             val norm = i / (bars - 1f)
             val envelope = 0.35f + 0.65f * sin(norm * PI).toFloat()
             val wave = sin(phase + i * 0.62f) * 0.5f + 0.5f
-            val amplitude = if (active) 0.35f + 0.65f * wave else 0.12f + 0.30f * wave
+            val amplitude = if (active) {
+                (0.20f + 0.80f * level.coerceIn(0f, 1f)) * (0.60f + 0.40f * wave)
+            } else {
+                0.12f + 0.30f * wave
+            }
             val barHeight = (size.height * amplitude * envelope).coerceAtLeast(gap * 0.45f)
             val x = gap * (i + 0.5f)
             drawLine(
@@ -373,6 +378,8 @@ fun GradientWaveform(
 fun VoicePill(
     greeting: String,
     active: Boolean,
+    partialText: String = "",
+    level: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(34.dp)
@@ -385,6 +392,7 @@ fun VoicePill(
     ) {
         GradientWaveform(
             active = active,
+            level = level,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -400,7 +408,11 @@ fun VoicePill(
             RobotAvatar(size = 34.dp)
             Spacer(Modifier.width(8.dp))
             Text(
-                text = if (active) "$greeting... (Listening)" else greeting,
+                text = when {
+                    !active -> greeting
+                    partialText.isNotBlank() -> partialText
+                    else -> "$greeting... (Listening)"
+                },
                 color = MimiTextPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
