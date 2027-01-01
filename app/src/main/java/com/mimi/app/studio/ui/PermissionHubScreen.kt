@@ -99,6 +99,7 @@ fun PermissionHubScreen(
     var refreshTick by remember { mutableIntStateOf(0) }
     var pendingPermission by remember { mutableStateOf<PermissionId?>(null) }
     var deniedNow by remember { mutableStateOf(setOf<PermissionId>()) }
+    var assistantNote by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -178,7 +179,13 @@ fun PermissionHubScreen(
                 val status = PermissionStatus(def.id, def.name, def.reason, state)
                 HubRow(
                     status = status,
+                    note = if (def.id == PermissionId.ASSISTANT_ROLE && assistantNote) {
+                        "Settings-ல Digital assistant app-ஐ Mimi-ஆ மாத்துங்க."
+                    } else {
+                        null
+                    },
                     buttonLabel = when {
+                        def.id == PermissionId.ASSISTANT_ROLE && state != PermissionState.GRANTED -> "Open"
                         state != PermissionState.MISSING -> null
                         repository.isRuntimePermission(def.id) ->
                             if (deniedNow.contains(def.id)) "Settings" else "Grant"
@@ -204,8 +211,22 @@ fun PermissionHubScreen(
                             def.id == PermissionId.EXACT_ALARM -> repository.openExactAlarmSettings()
                             def.id == PermissionId.BATTERY_OPTIMIZATION -> repository.requestIgnoreBatteryOptimization()
                             def.id == PermissionId.ASSISTANT_ROLE -> {
-                                val intent = repository.assistantRoleIntent()
-                                if (intent != null) roleLauncher.launch(intent)
+                                if (repository.isAssistantRoleAvailable()) {
+                                    val intent = repository.assistantRoleIntent()
+                                    if (intent != null) {
+                                        roleLauncher.launch(intent)
+                                    } else {
+                                        repository.openVoiceInputSettings()
+                                        assistantNote = true
+                                    }
+                                } else {
+                                    repository.openVoiceInputSettings()
+                                    assistantNote = true
+                                    viewModel.logEvent(
+                                        "Permissions",
+                                        "Assistant role not available; opened voice input settings",
+                                    )
+                                }
                             }
                         }
                     },
@@ -230,6 +251,7 @@ private fun HubRow(
     status: PermissionStatus,
     buttonLabel: String?,
     onAction: () -> Unit,
+    note: String? = null,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -262,6 +284,15 @@ private fun HubRow(
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
                 )
+                if (note != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = note,
+                        color = Color(0xFFFBBF24),
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
             }
             if (buttonLabel != null) {
                 Spacer(Modifier.width(8.dp))

@@ -34,6 +34,18 @@ interface ReminderDao {
     @Insert
     suspend fun insert(reminder: ReminderEntity): Long
 
+    @Query("SELECT * FROM reminders WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): ReminderEntity?
+
+    @Query("SELECT * FROM reminders WHERE enabled = 1 ORDER BY time_epoch ASC")
+    suspend fun enabled(): List<ReminderEntity>
+
+    @Query("UPDATE reminders SET enabled = :enabled WHERE id = :id")
+    suspend fun setEnabled(id: Long, enabled: Boolean)
+
+    @Query("UPDATE reminders SET time_epoch = :time WHERE id = :id")
+    suspend fun updateTime(id: Long, time: Long)
+
     @Query("DELETE FROM reminders")
     suspend fun clearAll()
 }

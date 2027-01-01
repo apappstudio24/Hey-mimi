@@ -36,7 +36,12 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
     private val chatRepository = app.chatRepository
     private val logRepository = app.logRepository
     private val replyEngine: ReplyEngine =
-        RuleReplyEngine(app, app.database.pendingActionDao())
+        RuleReplyEngine(
+            app,
+            app.database.pendingActionDao(),
+            app.database.reminderDao(),
+            app.logRepository,
+        )
 
     val settings: StateFlow<MimiSettings> = settingsRepository.settings.stateIn(
         scope = viewModelScope,

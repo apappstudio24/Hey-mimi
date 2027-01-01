@@ -2,8 +2,14 @@ package com.mimi.app.studio.reply
 
 import android.content.Context
 import com.mimi.app.studio.actions.AppLauncher
+import com.mimi.app.studio.data.LogLevels
+import com.mimi.app.studio.data.LogRepository
 import com.mimi.app.studio.data.PendingActionDao
 import com.mimi.app.studio.data.PendingActionEntity
+import com.mimi.app.studio.data.ReminderDao
+import com.mimi.app.studio.data.ReminderEntity
+import com.mimi.app.studio.reminders.ReminderScheduler
+import com.mimi.app.studio.reminders.ReminderTimeParser
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -15,6 +21,8 @@ import org.json.JSONObject
 class RuleReplyEngine(
     context: Context,
     private val pendingActionDao: PendingActionDao,
+    private val reminderDao: ReminderDao,
+    private val logRepository: LogRepository,
 ) : ReplyEngine {
     private val appContext = context.applicationContext
     private val scripts: List<ScriptEntry> by lazy { loadScripts() }
@@ -34,11 +42,16 @@ class RuleReplyEngine(
 
         val appTarget = AppLauncher.match(text)
         if (appTarget != null) {
-            return AppLauncher.open(appContext, appTarget)
+            logRoute("input=\"$compact\" intent=app:${appTarget.name} package=${appTarget.packageName}")
+            val result = AppLauncher.open(appContext, appTarget)
+            val outcome = if (result.success) "OK" else "FAIL"
+            logRoute("LAUNCH $outcome intent=${appTarget.name} package=${result.packageName}")
+            return result.message
         }
 
         val matched = matchTrigger(compact)
         if (matched != null) {
+            logRoute("input=\"$compact\" intent=script:${matched.id} package=-")
             if (matched.category == "call_prompt") {
                 val name = extractCallName(text)
                 if (name != null) {
@@ -47,7 +60,13 @@ class RuleReplyEngine(
             }
             return startScript(matched)
         }
-        return builtInReply(text, compact)
+        val builtIn = builtInReply(text, compact)
+        logRoute("input=\"$compact\" intent=builtin package=-")
+        return builtIn
+    }
+
+    private suspend fun logRoute(message: String) {
+        runCatching { logRepository.log(LogLevels.INFO, ROUTE_TAG, message) }
     }
 
     private suspend fun startCallConfirm(name: String): String {
@@ -130,12 +149,72 @@ class RuleReplyEngine(
             clearPending()
             return render(script.reply, answers)
         }
+        if (next.id == REMINDER_CONFIRM_ID) {
+            return saveReminderOrAsk(answers, text)
+        }
         if (next.ask) {
             savePending(next.id, answers)
         } else {
             clearPending()
         }
         return render(next.reply, answers)
+    }
+
+    private suspend fun saveReminderOrAsk(
+        answers: Map<String, String>,
+        whenText: String,
+    ): String {
+        val what = answers["what"].orEmpty().trim().ifEmpty { "நினைவூட்டல்" }
+        val triggerAt = ReminderTimeParser.parse(whenText)
+        if (triggerAt == null) {
+            savePending(REMINDER_WHEN_ID, answers + ("when" to whenText))
+            runCatching {
+                logRepository.log(LogLevels.WARN, REMINDER_TAG, "No time found in: $whenText")
+            }
+            return REMINDER_ASK_TIME
+        }
+        val now = System.currentTimeMillis()
+        val id = runCatching {
+            withContext(Dispatchers.IO) {
+                reminderDao.insert(
+                    ReminderEntity(
+                        title = what,
+                        timeEpoch = triggerAt,
+                        repeatRule = REPEAT_NONE,
+                        enabled = true,
+                        createdAt = now,
+                    ),
+                )
+            }
+        }.getOrDefault(-1L)
+        clearPending()
+        if (id <= 0L) {
+            runCatching {
+                logRepository.log(LogLevels.ERROR, REMINDER_TAG, "Reminder save failed for '$what'")
+            }
+            return "பாஸ், நினைவூட்டலை சேமிக்க முடியல."
+        }
+        val result = ReminderScheduler.schedule(appContext, id, triggerAt, what)
+        val label = ReminderTimeParser.label(triggerAt)
+        runCatching {
+            logRepository.log(
+                LogLevels.INFO,
+                REMINDER_TAG,
+                "Saved id=$id title=\"$what\" at=$label scheduled=${result.scheduled} exact=${result.exact}",
+            )
+            if (result.scheduled && !result.exact) {
+                logRepository.log(
+                    LogLevels.WARN,
+                    REMINDER_TAG,
+                    "Exact alarm not allowed; downgraded to setAndAllowWhileIdle",
+                )
+            }
+            if (!result.scheduled) {
+                logRepository.log(LogLevels.ERROR, REMINDER_TAG, "Alarm schedule failed id=$id")
+            }
+        }
+        if (!result.scheduled) return "பாஸ், அலாரம் செட் பண்ண முடியல."
+        return "சரி பாஸ், ${label}க்கு '$what' நினைவுபடுத்துறேன்."
     }
 
     private fun isNewCommand(text: String, compact: String): Boolean {
@@ -336,6 +415,12 @@ class RuleReplyEngine(
         const val FALLBACK = "இதுக்கு இப்போ பதில் தெரியல பாஸ், இன்னும் கத்துக்குவேன்."
         private const val SCRIPTS_ASSET = "mimi_scripts_ta.json"
         private const val KIND_SCRIPT = "script"
+        private const val ROUTE_TAG = "ROUTE"
+        private const val REMINDER_TAG = "Reminder"
+        private const val REMINDER_WHEN_ID = "reminder_when"
+        private const val REMINDER_CONFIRM_ID = "reminder_confirm"
+        private const val REMINDER_ASK_TIME = "எப்போ நினைவுபடுத்தணும் பாஸ்?"
+        private const val REPEAT_NONE = "none"
         private val CALL_STRIP_WORDS = setOf(
             "கூப்பிடு", "கூப்பிடுங்க", "கூப்பிடணும்",
             "கால்", "பண்ணு", "பண்ணுங்க", "பண்ணணும்",

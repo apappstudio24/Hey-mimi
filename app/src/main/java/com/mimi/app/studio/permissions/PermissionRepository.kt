@@ -65,17 +65,13 @@ class PermissionRepository(private val context: Context) {
         } else {
             PermissionState.MISSING
         }
-        PermissionId.ASSISTANT_ROLE ->
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val roles = appContext.getSystemService(Context.ROLE_SERVICE) as RoleManager
-                if (roles.isRoleHeld(RoleManager.ROLE_ASSISTANT)) {
-                    PermissionState.GRANTED
-                } else {
-                    PermissionState.MISSING
-                }
-            } else {
+        PermissionId.ASSISTANT_ROLE -> when {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q -> PermissionState.NOT_APPLICABLE
+            !assistantRoleManager().isRoleAvailable(RoleManager.ROLE_ASSISTANT) ->
                 PermissionState.NOT_APPLICABLE
-            }
+            assistantRoleManager().isRoleHeld(RoleManager.ROLE_ASSISTANT) -> PermissionState.GRANTED
+            else -> PermissionState.MISSING
+        }
         // There is no API to read autostart. This is the user's manual answer only.
         PermissionId.AUTOSTART -> if (pocoAutostart) {
             PermissionState.GRANTED
@@ -229,10 +225,19 @@ class PermissionRepository(private val context: Context) {
     }
 
     fun assistantRoleIntent(): Intent? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
-        val roles = appContext.getSystemService(Context.ROLE_SERVICE) as RoleManager
-        return roles.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)
+        if (!isAssistantRoleAvailable()) return null
+        return assistantRoleManager().createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)
     }
+
+    fun isAssistantRoleAvailable(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        return assistantRoleManager().isRoleAvailable(RoleManager.ROLE_ASSISTANT)
+    }
+
+    fun openVoiceInputSettings() = start(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
+
+    private fun assistantRoleManager(): RoleManager =
+        appContext.getSystemService(Context.ROLE_SERVICE) as RoleManager
 
     fun openAppSettings(context: Context) {
         val intent = Intent(

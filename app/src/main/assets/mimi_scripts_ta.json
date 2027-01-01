@@ -121,7 +121,7 @@
       {
         "id": "reminder_when",
         "trigger": [],
-        "reply": "எப்போ?",
+        "reply": "எப்போ நினைவுபடுத்தணும் பாஸ்?",
         "ask": true,
         "answerKey": "when",
         "next": "reminder_confirm"

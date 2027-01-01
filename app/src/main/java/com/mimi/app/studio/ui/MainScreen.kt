@@ -88,6 +88,7 @@ fun MainScreen(
     viewModel: MimiViewModel,
     onOpenSettings: () -> Unit,
     onOpenPermissions: () -> Unit,
+    voiceStartTick: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -102,6 +103,7 @@ fun MainScreen(
     var partialText by remember { mutableStateOf("") }
     var rmsLevel by remember { mutableFloatStateOf(0f) }
     var showTtsInstallDialog by rememberSaveable { mutableStateOf(false) }
+    var handledVoiceTick by rememberSaveable { mutableIntStateOf(0) }
     val keyboardController = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -265,6 +267,13 @@ fun MainScreen(
         micPurpose = "chat"
         micRequestedOnce = true
         micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    LaunchedEffect(voiceStartTick) {
+        if (voiceStartTick > handledVoiceTick) {
+            handledVoiceTick = voiceStartTick
+            onMicTap()
+        }
     }
 
     Column(
