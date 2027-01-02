@@ -25,7 +25,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -63,7 +65,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mimi.app.studio.BuildConfig
+import com.mimi.app.studio.crash.CrashReporter
 import com.mimi.app.studio.data.MimiSettings
+import com.mimi.app.studio.permissions.PermissionRepository
 import com.mimi.app.studio.ui.theme.MimiBlack
 import com.mimi.app.studio.ui.theme.MimiBlue
 import com.mimi.app.studio.ui.theme.MimiCharcoal
@@ -97,6 +102,8 @@ fun SettingsScreen(
     }
     var confirmClearChat by remember { mutableStateOf(false) }
     var confirmResetMimi by remember { mutableStateOf(false) }
+    var crashReport by remember { mutableStateOf<String?>(null) }
+    var showCrashDialog by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             viewModel.onModelPicked(uri)
@@ -203,7 +210,7 @@ fun SettingsScreen(
                         Switch(
                             checked = settings.capsuleShown,
                             onCheckedChange = { checked ->
-                                if (checked && !Settings.canDrawOverlays(context)) {
+                                if (checked && !PermissionRepository.overlayAllowed(context)) {
                                     if (!settings.capsulePermissionHintShown) {
                                         viewModel.addMimiMessage(MimiViewModel.CAPSULE_PERMISSION_MSG)
                                         viewModel.setCapsulePermissionHintShown(true)
@@ -308,6 +315,34 @@ fun SettingsScreen(
                         subtitle = "View recent app events",
                         onClick = onOpenLogs,
                     )
+                    SettingDivider()
+                    NavigationRow(
+                        title = "Last crash report",
+                        subtitle = "View the last crash text",
+                        onClick = {
+                            crashReport = CrashReporter.readReport(context)
+                            showCrashDialog = true
+                        },
+                    )
+                }
+            }
+
+            if (BuildConfig.DEBUG) {
+                item {
+                    SettingsGroup(title = "Debug") {
+                        SettingRow(
+                            title = "Test crash",
+                            subtitle = "Debug build only. Forces a crash for the crash dialog test.",
+                        ) {
+                            TextButton(onClick = { CrashReporter.crashNow() }) {
+                                Text(
+                                    text = "Crash",
+                                    color = MimiDangerRed,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -354,6 +389,58 @@ fun SettingsScreen(
                 viewModel.resetMimi()
             },
             onDismiss = { confirmResetMimi = false },
+        )
+    }
+
+    if (showCrashDialog) {
+        val report = crashReport ?: "No crash report."
+        AlertDialog(
+            onDismissRequest = { showCrashDialog = false },
+            containerColor = MimiCharcoal,
+            titleContentColor = MimiTextPrimary,
+            textContentColor = MimiTextSecondary,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = "Last crash report",
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            },
+            text = {
+                Text(
+                    text = report,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    modifier = Modifier
+                        .heightIn(max = 340.dp)
+                        .verticalScroll(rememberScrollState()),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    CrashReporter.copyToClipboard(context, report)
+                    showCrashDialog = false
+                }) {
+                    Text(
+                        text = "Copy report",
+                        color = MimiCyan,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    CrashReporter.clear(context)
+                    crashReport = null
+                    showCrashDialog = false
+                }) {
+                    Text(
+                        text = "Clear",
+                        color = MimiTextSecondary,
+                    )
+                }
+            },
         )
     }
 }

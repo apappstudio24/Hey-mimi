@@ -91,7 +91,7 @@ fun MainScreen(
     viewModel: MimiViewModel,
     onOpenSettings: () -> Unit,
     onOpenPermissions: () -> Unit,
-    voiceStartTick: Int = 0,
+    assistTick: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -106,7 +106,7 @@ fun MainScreen(
     var partialText by remember { mutableStateOf("") }
     var rmsLevel by remember { mutableFloatStateOf(0f) }
     var voiceSettingsHint by remember { mutableStateOf(false) }
-    var handledVoiceTick by rememberSaveable { mutableIntStateOf(0) }
+    var handledAssistTick by rememberSaveable { mutableIntStateOf(0) }
     var expectFollowUp by remember { mutableStateOf(false) }
     var quietRetryUsed by remember { mutableStateOf(false) }
     var speakDoneTick by remember { mutableIntStateOf(0) }
@@ -331,10 +331,21 @@ fun MainScreen(
         micLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    LaunchedEffect(voiceStartTick) {
-        if (voiceStartTick > handledVoiceTick) {
-            handledVoiceTick = voiceStartTick
-            onMicTap()
+    // Assist gesture: open the main screen, show the voice strip when the mic is granted,
+    // and wait for the user to tap. Never start listening or a permission dialog from here.
+    LaunchedEffect(assistTick) {
+        if (assistTick > handledAssistTick) {
+            handledAssistTick = assistTick
+            val micGranted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (micGranted) {
+                OverlayUiState.setListening(true)
+                viewModel.logEvent("VOICE", "Assist intent: voice strip shown, waiting for tap")
+            } else {
+                viewModel.logEvent("VOICE", "Assist intent: microphone not granted, waiting for tap")
+            }
         }
     }
 

@@ -12,7 +12,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.runtime.collectAsState
@@ -24,6 +23,7 @@ import com.mimi.app.studio.MimiApp
 import com.mimi.app.studio.R
 import com.mimi.app.studio.data.LogLevels
 import com.mimi.app.studio.data.SettingsRepository
+import com.mimi.app.studio.permissions.PermissionRepository
 import com.mimi.app.studio.overlay.BottomVoiceStrip
 import com.mimi.app.studio.overlay.CapsuleComposeView
 import com.mimi.app.studio.overlay.CapsuleOverlayContent
@@ -68,8 +68,11 @@ class MimiOverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startInForeground()
-        if (!Settings.canDrawOverlays(this)) {
+        if (!startInForeground()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!PermissionRepository.overlayAllowed(this)) {
             log("Overlay permission missing; capsule not shown")
             stopSelf()
             return START_NOT_STICKY
@@ -117,42 +120,48 @@ class MimiOverlayService : Service() {
         super.onDestroy()
     }
 
-    private fun startInForeground() {
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Mimi Capsule",
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply {
-                description = "Floating Mimi capsule"
-                setShowBadge(false)
+    private fun startInForeground(): Boolean {
+        return try {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "Mimi Capsule",
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply {
+                    description = "Floating Mimi capsule"
+                    setShowBadge(false)
+                }
+                manager.createNotificationChannel(channel)
             }
-            manager.createNotificationChannel(channel)
-        }
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Mimi Capsule")
-            .setContentText("Capsule is shown over other apps")
-            .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setContentIntent(
-                android.app.PendingIntent.getActivity(
-                    this,
-                    0,
-                    Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                    android.app.PendingIntent.FLAG_IMMUTABLE,
-                ),
-            )
-            .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+            val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("Mimi Capsule")
+                .setContentText("Capsule is shown over other apps")
+                .setOngoing(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setContentIntent(
+                    android.app.PendingIntent.getActivity(
+                        this,
+                        0,
+                        Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        android.app.PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                )
+                .build()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (t: Throwable) {
+            log("Foreground start failed: ${t.message ?: t.javaClass.simpleName}")
+            false
         }
     }
 
@@ -346,11 +355,26 @@ class MimiOverlayService : Service() {
         var isRunning: Boolean = false
             private set
 
-        /** Starts the capsule service when it is allowed. */
+        /** Starts the capsule service only when the overlay permission exists. */
         fun start(context: Context) {
-            if (!Settings.canDrawOverlays(context)) return
+            if (!PermissionRepository.overlayAllowed(context)) {
+                logEvent(context, "Overlay permission missing; capsule not started")
+                return
+            }
             val intent = Intent(context, MimiOverlayService::class.java)
-            runCatching { ContextCompat.startForegroundService(context, intent) }
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (e: SecurityException) {
+                logEvent(context, "Capsule start blocked: SecurityException ${e.message.orEmpty()}")
+            } catch (e: Exception) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    e is android.app.ForegroundServiceStartNotAllowedException
+                ) {
+                    logEvent(context, "Capsule start not allowed: ${e.message.orEmpty()}")
+                } else {
+                    logEvent(context, "Capsule start failed: ${e.message ?: e.javaClass.simpleName}")
+                }
+            }
         }
 
         fun stop(context: Context) {
@@ -360,6 +384,14 @@ class MimiOverlayService : Service() {
         /** Syncs the service with the "Show capsule" setting. */
         fun sync(context: Context, shown: Boolean) {
             if (shown) start(context) else stop(context)
+        }
+
+        private fun logEvent(context: Context, message: String) {
+            android.util.Log.i(TAG, message)
+            val app = context.applicationContext as? MimiApp ?: return
+            CoroutineScope(Dispatchers.IO).launch {
+                runCatching { app.logRepository.log(LogLevels.INFO, TAG, message) }
+            }
         }
     }
 }

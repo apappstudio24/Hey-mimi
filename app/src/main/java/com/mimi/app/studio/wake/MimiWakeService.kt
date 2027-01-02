@@ -44,7 +44,10 @@ class MimiWakeService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startInForeground()
+        if (!startInForeground()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (running) return START_STICKY
         if (!WakeWordConfig.isConfigured(this)) {
             log("Wake word not configured")
@@ -83,34 +86,40 @@ class MimiWakeService : Service() {
         super.onDestroy()
     }
 
-    private fun startInForeground() {
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Mimi Active",
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply {
-                description = "Wake word listening"
-                setShowBadge(false)
+    private fun startInForeground(): Boolean {
+        return try {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    CHANNEL_ID,
+                    "Mimi Active",
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply {
+                    description = "Wake word listening"
+                    setShowBadge(false)
+                }
+                manager.createNotificationChannel(channel)
             }
-            manager.createNotificationChannel(channel)
-        }
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Mimi Active")
-            .setContentText("Wake word listening")
-            .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+            val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("Mimi Active")
+                .setContentText("Wake word listening")
+                .setOngoing(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .build()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (t: Throwable) {
+            log("Foreground start failed: ${t.message ?: t.javaClass.simpleName}")
+            false
         }
     }
 
@@ -204,9 +213,43 @@ class MimiWakeService : Service() {
             private set
 
         fun start(context: Context) {
-            if (!WakeWordConfig.isConfigured(context)) return
+            val configured = runCatching { WakeWordConfig.isConfigured(context) }.getOrDefault(false)
+            if (!configured) {
+                logEvent(context, "Wake word not configured")
+                return
+            }
+            val microphone = runCatching {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO,
+                ) == PackageManager.PERMISSION_GRANTED
+            }.getOrDefault(false)
+            if (!microphone) {
+                logEvent(context, "Wake word not configured: microphone not granted")
+                return
+            }
             val intent = Intent(context, MimiWakeService::class.java)
-            runCatching { ContextCompat.startForegroundService(context, intent) }
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (e: SecurityException) {
+                logEvent(context, "Wake start blocked: SecurityException ${e.message.orEmpty()}")
+            } catch (e: Exception) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    e is android.app.ForegroundServiceStartNotAllowedException
+                ) {
+                    logEvent(context, "Wake start not allowed: ${e.message.orEmpty()}")
+                } else {
+                    logEvent(context, "Wake start failed: ${e.message ?: e.javaClass.simpleName}")
+                }
+            }
+        }
+
+        private fun logEvent(context: Context, message: String) {
+            android.util.Log.i("Wake", message)
+            val app = context.applicationContext as? com.mimi.app.studio.MimiApp ?: return
+            ioScope.launch {
+                runCatching { app.logRepository.log(LogLevels.INFO, "Wake", message) }
+            }
         }
 
         fun stop(context: Context) {

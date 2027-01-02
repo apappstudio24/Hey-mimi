@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.map
 private val Context.mimiDataStore: DataStore<Preferences> by preferencesDataStore(name = "mimi_settings")
 
 data class MimiSettings(
-    val active: Boolean = true,
+    val active: Boolean = false,
     val chipFileName: String = "",
     val chipUri: String = "",
     val sensitivity: String = "normal",
@@ -26,9 +26,9 @@ data class MimiSettings(
     val voiceLanguage: String = "Tanglish",
     val ttsSpeed: Float = 1.0f,
     val onlineMode: Boolean = false,
-    val handsFree: Boolean = true,
-    val capsuleShown: Boolean = true,
-    val capsuleShownOnLockScreen: Boolean = true,
+    val handsFree: Boolean = false,
+    val capsuleShown: Boolean = false,
+    val capsuleShownOnLockScreen: Boolean = false,
     val capsulePositionReset: Boolean = false,
     val capsuleX: Int = Int.MIN_VALUE,
     val capsuleY: Int = Int.MIN_VALUE,
@@ -70,7 +70,7 @@ class SettingsRepository(context: Context) {
         }
         .map { preferences ->
             MimiSettings(
-                active = preferences[Keys.active] ?: true,
+                active = preferences[Keys.active] ?: false,
                 chipFileName = preferences[Keys.chipFileName] ?: "",
                 chipUri = preferences[Keys.chipUri] ?: "",
                 sensitivity = preferences[Keys.sensitivity] ?: "normal",
@@ -78,9 +78,9 @@ class SettingsRepository(context: Context) {
                 voiceLanguage = preferences[Keys.voiceLanguage] ?: "Tanglish",
                 ttsSpeed = preferences[Keys.ttsSpeed] ?: 1.0f,
                 onlineMode = preferences[Keys.onlineMode] ?: false,
-                handsFree = preferences[Keys.handsFree] ?: true,
-                capsuleShown = preferences[Keys.capsuleShown] ?: true,
-                capsuleShownOnLockScreen = preferences[Keys.capsuleShownOnLockScreen] ?: true,
+                handsFree = preferences[Keys.handsFree] ?: false,
+                capsuleShown = preferences[Keys.capsuleShown] ?: false,
+                capsuleShownOnLockScreen = preferences[Keys.capsuleShownOnLockScreen] ?: false,
                 capsulePositionReset = preferences[Keys.capsulePositionReset] ?: false,
                 capsuleX = preferences[Keys.capsuleX] ?: Int.MIN_VALUE,
                 capsuleY = preferences[Keys.capsuleY] ?: Int.MIN_VALUE,

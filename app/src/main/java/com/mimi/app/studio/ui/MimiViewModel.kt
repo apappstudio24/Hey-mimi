@@ -1,9 +1,11 @@
 package com.mimi.app.studio.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -17,10 +19,12 @@ import com.mimi.app.studio.data.LogLevels
 import com.mimi.app.studio.data.MimiSettings
 import com.mimi.app.studio.llm.LlmEngine
 import com.mimi.app.studio.llm.MediaPipeLlmEngine
+import com.mimi.app.studio.permissions.PermissionRepository
 import com.mimi.app.studio.reply.ReplyEngine
 import com.mimi.app.studio.reply.RuleReplyEngine
 import com.mimi.app.studio.service.MimiOverlayService
 import com.mimi.app.studio.wake.MimiWakeService
+import com.mimi.app.studio.wake.WakeWordConfig
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -102,13 +106,11 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
     init {
         viewModelScope.launch {
             logRepository.log(LogLevels.INFO, "App", "Mimi started")
-            val saved = settingsRepository.settings.first()
-            if (saved.chipFileName.isNotBlank()) {
+            val saved = runCatching { settingsRepository.settings.first() }.getOrNull()
+            if (saved != null && saved.chipFileName.isNotBlank()) {
                 loadModel(saved.chipFileName, saved.chipUri)
             }
-            if (saved.capsuleShown && Settings.canDrawOverlays(app)) {
-                MimiOverlayService.start(app)
-            }
+            // No service is started from here. The user turns features on from Settings.
         }
     }
 
@@ -250,7 +252,7 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
             logRepository.log(LogLevels.ERROR, "Model", "Model load failed: $fileName (file not readable)")
             return
         }
-        val loaded = llmEngine.load(path)
+        val loaded = runCatching { llmEngine.load(path) }.getOrDefault(false)
         if (loaded) {
             _modelStatus.value = MODEL_LOADED
             logRepository.log(LogLevels.INFO, "Model", "Model loaded: $fileName")
@@ -273,12 +275,24 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
         }.getOrNull()
     }
 
-    fun setActive(value: Boolean) = updateSetting("Mimi Active", value.toString()) {
-        settingsRepository.setActive(value)
-        if (value) {
-            MimiWakeService.start(app)
-        } else {
-            MimiWakeService.stop(app)
+    fun setActive(value: Boolean) {
+        viewModelScope.launch {
+            runCatching { settingsRepository.setActive(value) }
+            logRepository.log(LogLevels.INFO, "Settings", "Mimi Active = $value")
+            if (!value) {
+                MimiWakeService.stop(app)
+                return@launch
+            }
+            val configured = runCatching { WakeWordConfig.isConfigured(app) }.getOrDefault(false)
+            val micGranted = ContextCompat.checkSelfPermission(
+                app,
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!configured || !micGranted) {
+                logRepository.log(LogLevels.WARN, "Wake", "Wake word not configured")
+            } else {
+                MimiWakeService.start(app)
+            }
         }
     }
 
@@ -326,7 +340,7 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
 
     /** Starts the capsule service again if Show capsule is on and the permission exists. */
     fun syncOverlay() {
-        if (settings.value.capsuleShown && Settings.canDrawOverlays(app)) {
+        if (settings.value.capsuleShown && PermissionRepository.overlayAllowed(app)) {
             MimiOverlayService.start(app)
         }
     }

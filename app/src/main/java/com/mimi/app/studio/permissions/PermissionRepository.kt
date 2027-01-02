@@ -2,6 +2,7 @@ package com.mimi.app.studio.permissions
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlarmManager
 import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.app.role.RoleManager
@@ -33,51 +34,24 @@ class PermissionRepository(private val context: Context) {
         PermissionId.CONTACTS -> runtimeState(Manifest.permission.READ_CONTACTS)
         PermissionId.PHONE_CALLS -> runtimeState(Manifest.permission.CALL_PHONE)
         PermissionId.LOCATION -> runtimeState(Manifest.permission.ACCESS_FINE_LOCATION)
-        PermissionId.OVERLAY -> if (Settings.canDrawOverlays(appContext)) {
-            PermissionState.GRANTED
-        } else {
-            PermissionState.MISSING
-        }
-        PermissionId.ACCESSIBILITY -> if (isAccessibilityEnabled()) {
-            PermissionState.GRANTED
-        } else {
-            PermissionState.MISSING
-        }
-        PermissionId.NOTIFICATION_ACCESS -> if (isNotificationListenerEnabled()) {
-            PermissionState.GRANTED
-        } else {
-            PermissionState.MISSING
-        }
-        PermissionId.USAGE_ACCESS -> if (hasUsageAccess()) {
-            PermissionState.GRANTED
-        } else {
-            PermissionState.MISSING
-        }
+        PermissionId.OVERLAY -> grantedState(overlayAllowed(appContext))
+        PermissionId.ACCESSIBILITY -> grantedState(isAccessibilityEnabled())
+        PermissionId.NOTIFICATION_ACCESS -> grantedState(isNotificationListenerEnabled())
+        PermissionId.USAGE_ACCESS -> grantedState(hasUsageAccess())
         PermissionId.EXACT_ALARM ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val alarms = appContext.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
-                if (alarms.canScheduleExactAlarms()) PermissionState.GRANTED else PermissionState.MISSING
+                val canExact = runCatching {
+                    val alarms = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+                    alarms?.canScheduleExactAlarms() ?: false
+                }.getOrDefault(false)
+                grantedState(canExact)
             } else {
                 PermissionState.NOT_APPLICABLE
             }
-        PermissionId.BATTERY_OPTIMIZATION -> if (isIgnoringBatteryOptimizations()) {
-            PermissionState.GRANTED
-        } else {
-            PermissionState.MISSING
-        }
-        PermissionId.ASSISTANT_ROLE -> when {
-            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q -> PermissionState.NOT_APPLICABLE
-            !assistantRoleManager().isRoleAvailable(RoleManager.ROLE_ASSISTANT) ->
-                PermissionState.NOT_APPLICABLE
-            assistantRoleManager().isRoleHeld(RoleManager.ROLE_ASSISTANT) -> PermissionState.GRANTED
-            else -> PermissionState.MISSING
-        }
+        PermissionId.BATTERY_OPTIMIZATION -> grantedState(isIgnoringBatteryOptimizations())
+        PermissionId.ASSISTANT_ROLE -> assistantRoleState()
         // There is no API to read autostart. This is the user's manual answer only.
-        PermissionId.AUTOSTART -> if (pocoAutostart) {
-            PermissionState.GRANTED
-        } else {
-            PermissionState.MISSING
-        }
+        PermissionId.AUTOSTART -> grantedState(pocoAutostart)
     }
 
     fun essentialMissing(pocoAutostart: Boolean = false): Boolean {
@@ -104,46 +78,58 @@ class PermissionRepository(private val context: Context) {
         else -> null
     }
 
+    private fun grantedState(granted: Boolean): PermissionState =
+        if (granted) PermissionState.GRANTED else PermissionState.MISSING
+
     private fun runtimeState(permission: String): PermissionState {
-        val granted = ContextCompat.checkSelfPermission(appContext, permission) ==
-            PackageManager.PERMISSION_GRANTED
-        return if (granted) PermissionState.GRANTED else PermissionState.MISSING
+        val granted = runCatching {
+            ContextCompat.checkSelfPermission(appContext, permission) ==
+                PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+        return grantedState(granted)
     }
 
-    private fun isAccessibilityEnabled(): Boolean {
+    /** Status from the system setting only. The service object may not exist yet. */
+    private fun isAccessibilityEnabled(): Boolean = runCatching {
         val expected = ComponentName(appContext, MimiAccessibilityService::class.java)
         val enabled = Settings.Secure.getString(
             appContext.contentResolver,
             Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
         ).orEmpty()
-        val listed = enabled.split(':').any { entry ->
+        enabled.split(':').any { entry ->
             entry.equals(expected.flattenToString(), ignoreCase = true) ||
                 entry.equals(expected.flattenToShortString(), ignoreCase = true)
         }
-        return listed && MimiAccessibilityService.isConnected
-    }
+    }.getOrDefault(false)
 
+    /** Status from the system setting first. The listener object is not required. */
     private fun isNotificationListenerEnabled(): Boolean {
-        val expected = ComponentName(appContext, MimiNotificationListener::class.java)
-        val enabled = Settings.Secure.getString(
-            appContext.contentResolver,
-            "enabled_notification_listeners",
-        ).orEmpty()
-        val listed = enabled.split(':').any { entry ->
-            entry.equals(expected.flattenToString(), ignoreCase = true) ||
-                entry.equals(expected.flattenToShortString(), ignoreCase = true)
-        }
+        val listed = runCatching {
+            val expected = ComponentName(appContext, MimiNotificationListener::class.java)
+            val enabled = Settings.Secure.getString(
+                appContext.contentResolver,
+                "enabled_notification_listeners",
+            ).orEmpty()
+            enabled.split(':').any { entry ->
+                entry.equals(expected.flattenToString(), ignoreCase = true) ||
+                    entry.equals(expected.flattenToShortString(), ignoreCase = true)
+            }
+        }.getOrDefault(false)
         if (listed) return true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val notificationManager =
-                appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            return notificationManager.isNotificationListenerAccessGranted(expected)
+            return runCatching {
+                val expected = ComponentName(appContext, MimiNotificationListener::class.java)
+                val notificationManager =
+                    appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                notificationManager?.isNotificationListenerAccessGranted(expected) ?: false
+            }.getOrDefault(false)
         }
         return false
     }
 
-    private fun hasUsageAccess(): Boolean {
-        val appOps = appContext.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+    private fun hasUsageAccess(): Boolean = runCatching {
+        val appOps = appContext.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager
+            ?: return false
         val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             appOps.unsafeCheckOpNoThrow(
                 AppOpsManager.OPSTR_GET_USAGE_STATS,
@@ -158,12 +144,26 @@ class PermissionRepository(private val context: Context) {
                 appContext.packageName,
             )
         }
-        return mode == AppOpsManager.MODE_ALLOWED
-    }
+        mode == AppOpsManager.MODE_ALLOWED
+    }.getOrDefault(false)
 
-    private fun isIgnoringBatteryOptimizations(): Boolean {
-        val power = appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
-        return power.isIgnoringBatteryOptimizations(appContext.packageName)
+    private fun isIgnoringBatteryOptimizations(): Boolean = runCatching {
+        val power = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            ?: return false
+        power.isIgnoringBatteryOptimizations(appContext.packageName)
+    }.getOrDefault(false)
+
+    private fun assistantRoleState(): PermissionState {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return PermissionState.NOT_APPLICABLE
+        return runCatching {
+            val manager = appContext.getSystemService(Context.ROLE_SERVICE) as? RoleManager
+                ?: return PermissionState.NOT_APPLICABLE
+            when {
+                !manager.isRoleAvailable(RoleManager.ROLE_ASSISTANT) -> PermissionState.NOT_APPLICABLE
+                manager.isRoleHeld(RoleManager.ROLE_ASSISTANT) -> PermissionState.GRANTED
+                else -> PermissionState.MISSING
+            }
+        }.getOrDefault(PermissionState.NOT_APPLICABLE)
     }
 
     fun openOverlaySettings() = start(
@@ -196,7 +196,9 @@ class PermissionRepository(private val context: Context) {
             Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
             Uri.parse("package:${appContext.packageName}"),
         )
-        if (direct.resolveActivity(appContext.packageManager) != null) {
+        if (runCatching { direct.resolveActivity(appContext.packageManager) != null }
+                .getOrDefault(false)
+        ) {
             start(direct)
         } else {
             start(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
@@ -217,7 +219,9 @@ class PermissionRepository(private val context: Context) {
                 "com.miui.permcenter.autostart.AutoStartManagementActivity",
             ),
         )
-        if (miui.resolveActivity(appContext.packageManager) != null) {
+        if (runCatching { miui.resolveActivity(appContext.packageManager) != null }
+                .getOrDefault(false)
+        ) {
             start(miui)
         } else {
             openAppDetailsSettings()
@@ -226,34 +230,53 @@ class PermissionRepository(private val context: Context) {
 
     fun assistantRoleIntent(): Intent? {
         if (!isAssistantRoleAvailable()) return null
-        return assistantRoleManager().createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)
+        return runCatching {
+            val manager = appContext.getSystemService(Context.ROLE_SERVICE) as? RoleManager
+            manager?.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)
+        }.getOrNull()
     }
 
     fun isAssistantRoleAvailable(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
-        return assistantRoleManager().isRoleAvailable(RoleManager.ROLE_ASSISTANT)
+        return runCatching {
+            val manager = appContext.getSystemService(Context.ROLE_SERVICE) as? RoleManager
+            manager?.isRoleAvailable(RoleManager.ROLE_ASSISTANT) ?: false
+        }.getOrDefault(false)
     }
 
     fun openVoiceInputSettings() = start(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
-
-    private fun assistantRoleManager(): RoleManager =
-        appContext.getSystemService(Context.ROLE_SERVICE) as RoleManager
 
     fun openAppSettings(context: Context) {
         val intent = Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.parse("package:${context.packageName}"),
         ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
+        runCatching { context.startActivity(intent) }
     }
 
     fun shouldShowRationale(activity: Activity?, permission: String): Boolean {
         if (activity == null) return false
-        return activity.shouldShowRequestPermissionRationale(permission)
+        return runCatching {
+            activity.shouldShowRequestPermissionRationale(permission)
+        }.getOrDefault(false)
     }
 
     private fun start(intent: Intent) {
         val safe = intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { appContext.startActivity(safe) }
+    }
+
+    companion object {
+        /** Safe overlay permission check. Never throws. */
+        fun overlayAllowed(context: Context): Boolean =
+            runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
+
+        /** Safe microphone permission check. Never throws. */
+        fun microphoneGranted(context: Context): Boolean = runCatching {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
     }
 }
