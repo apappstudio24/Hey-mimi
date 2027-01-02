@@ -91,10 +91,10 @@
       {
         "id": "call_confirm",
         "trigger": [],
-        "reply": "{name}-க்கு கால் பண்ணவா?",
+        "reply": "{name} ({phone}) க்கு கால் பண்ணவா பாஸ்?",
         "ask": true,
-        "confirm": ["ஆமா", "ஆமாம்", "ஆமா பாஸ்", "சரி", "aama", "aamaa", "yes", "ok", "okay", "ya"],
-        "cancel": ["வேண்டாம்", "வேண்டா", "வேண்டாம்பா", "vendam", "no", "cancel"],
+        "confirm": [],
+        "cancel": [],
         "confirmScript": "call_confirmed",
         "cancelScript": "cancel"
       },
@@ -129,7 +129,17 @@
       {
         "id": "reminder_confirm",
         "trigger": [],
-        "reply": "சரி பாஸ், {when}: '{what}' குறிச்சுக்கிட்டேன். அலாரம் வசதி இன்னும் வரல, அதனால இப்போ நினைவுபடுத்த முடியாது."
+        "reply": "சரி பாஸ், {when}: '{what}' நினைவூட்டணுமா?",
+        "ask": true,
+        "confirm": [],
+        "cancel": [],
+        "confirmScript": "reminder_confirmed",
+        "cancelScript": "cancel"
+      },
+      {
+        "id": "reminder_confirmed",
+        "trigger": [],
+        "reply": "சரி பாஸ், {when}: '{what}' நினைவுபடுத்துறேன்."
       }
     ],
     "water_reminder": [
@@ -170,17 +180,7 @@
       {
         "id": "fallback",
         "trigger": [],
-        "reply": "இதுக்கு இப்போ பதில் தெரியல பாஸ், இன்னும் கத்துக்குவேன்."
-      },
-      {
-        "id": "fallback_tanglish",
-        "trigger": [],
-        "reply": "இதுக்கு இப்போ பதில் தெரியல பாஸ், இன்னும் கத்துக்குவேன்."
-      },
-      {
-        "id": "fallback_unknown",
-        "trigger": [],
-        "reply": "இதுக்கு இப்போ பதில் தெரியல பாஸ், இன்னும் கத்துக்குவேன்."
+        "reply": "AI மாடல் இன்னும் ஏத்தல பாஸ். Settings → Preset models-ல download பண்ணுங்க."
       }
     ],
     "cancel": [

@@ -1,0 +1,32 @@
+{
+  "groups": {
+    "YES": [
+      "ஆமா",
+      "ஆமாம்",
+      "ஆம்",
+      "சரி",
+      "சரிங்க",
+      "yes",
+      "yeah",
+      "yep",
+      "ok",
+      "okay",
+      "aama",
+      "aamaa",
+      "sari",
+      "send",
+      "call",
+      "call pannu",
+      "pannu"
+    ],
+    "NO": [
+      "வேண்டாம்",
+      "இல்ல",
+      "no",
+      "cancel",
+      "vendam",
+      "illa",
+      "stop"
+    ]
+  }
+}

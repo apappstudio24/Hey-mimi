@@ -13,6 +13,7 @@ import android.speech.SpeechRecognizer
 /**
  * Wraps Android SpeechRecognizer. All recognizer calls run on the main thread.
  * Offline first: prefers the on-device recognizer when the phone supports it.
+ * One listen window is at most LISTEN_TIMEOUT_MS; silence ends it earlier.
  */
 class VoiceInputController(
     context: Context,
@@ -24,7 +25,9 @@ class VoiceInputController(
         fun onPartial(text: String)
         fun onLevel(level: Float)
         fun onFinal(text: String)
-        fun onError(message: String, openVoiceSettings: Boolean)
+
+        /** retryable is true for ERROR_NO_MATCH and ERROR_SPEECH_TIMEOUT. */
+        fun onError(message: String, openVoiceSettings: Boolean, retryable: Boolean)
     }
 
     private val appContext = context.applicationContext
@@ -34,14 +37,22 @@ class VoiceInputController(
     private var languageTag = "en-IN"
     private var listening = false
 
+    private val timeoutRunnable = Runnable {
+        if (listening) {
+            log("INFO", "listen window timeout")
+            runCatching { recognizer?.stopListening() }
+        }
+    }
+
     fun setLanguage(tag: String) {
         languageTag = tag
     }
 
     fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(appContext)
 
-    fun start() {
-        runOnMain { startOnMain() }
+    /** Starts one listen window of at most [timeoutMs]. Stops on silence. */
+    fun start(timeoutMs: Long = LISTEN_TIMEOUT_MS) {
+        runOnMain { startOnMain(timeoutMs) }
     }
 
     fun stop() {
@@ -54,6 +65,7 @@ class VoiceInputController(
 
     fun cancel() {
         runOnMain {
+            mainHandler.removeCallbacks(timeoutRunnable)
             if (listening) {
                 runCatching { recognizer?.cancel() }
                 finish()
@@ -63,6 +75,7 @@ class VoiceInputController(
 
     fun destroy() {
         runOnMain {
+            mainHandler.removeCallbacks(timeoutRunnable)
             runCatching { recognizer?.destroy() }
             recognizer = null
             listening = false
@@ -77,7 +90,8 @@ class VoiceInputController(
         }
     }
 
-    private fun startOnMain() {
+    private fun startOnMain(timeoutMs: Long) {
+        mainHandler.removeCallbacks(timeoutRunnable)
         val created = runCatching {
             val existing = recognizer ?: createRecognizer().also { recognizer = it }
             existing.setRecognitionListener(recognitionListener)
@@ -93,15 +107,17 @@ class VoiceInputController(
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
             }
-            log("INFO", "start lang=$languageTag onDevice=$onDevice preferOffline=true")
+            log("INFO", "start lang=$languageTag onDevice=$onDevice preferOffline=true maxMs=$timeoutMs")
             listening = true
             listener.onListeningChanged(true)
             existing.startListening(intent)
+            mainHandler.postDelayed(timeoutRunnable, timeoutMs)
         }
         if (created.isFailure) {
             listening = false
+            mainHandler.removeCallbacks(timeoutRunnable)
             listener.onListeningChanged(false)
-            listener.onError(MSG_GENERIC, false)
+            listener.onError(MSG_GENERIC, false, false)
         }
     }
 
@@ -117,6 +133,7 @@ class VoiceInputController(
     }
 
     private fun finish() {
+        mainHandler.removeCallbacks(timeoutRunnable)
         listening = false
         listener.onLevel(0f)
         listener.onListeningChanged(false)
@@ -142,16 +159,18 @@ class VoiceInputController(
 
         override fun onError(error: Int) {
             val (message, openVoiceSettings) = errorMessage(error)
+            val retryable = error == SpeechRecognizer.ERROR_NO_MATCH ||
+                error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
             log("WARN", "error=$error name=${errorName(error)} -> $message")
             finish()
-            listener.onError(message, openVoiceSettings)
+            listener.onError(message, openVoiceSettings, retryable)
         }
 
         override fun onResults(results: Bundle?) {
             val text = firstResult(results).orEmpty()
             finish()
             if (text.isBlank()) {
-                listener.onError(MSG_NO_SPEECH, false)
+                listener.onError(MSG_NO_SPEECH, false, true)
             } else {
                 listener.onFinal(text)
             }
@@ -203,6 +222,7 @@ class VoiceInputController(
     }
 
     companion object {
+        const val LISTEN_TIMEOUT_MS = 8_000L
         const val MSG_NO_SPEECH = "குரல் கேக்கல பாஸ், மறுபடி சொல்லுங்க."
         const val MSG_NETWORK =
             "இணையம் இல்ல பாஸ். குரல் offline pack-ஐ Settings-ல install பண்ணுங்க."

@@ -6,30 +6,45 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import com.mimi.app.studio.service.MimiAccessibilityService
+import java.net.URLEncoder
 
 /**
- * Sends one WhatsApp message. It opens the chat, waits for the accessibility service
- * to type the text, then clicks Send. Only WhatsAppFlow may call the send click,
- * and it is called only after the user confirms in the chat.
+ * Opens the WhatsApp chat with the confirmed text already filled in
+ * (https://wa.me/<number>?text=<message>, package com.whatsapp).
+ * When Accessibility is on, it waits for the chat screen and clicks Send.
+ * Only WhatsAppFlow calls the send click, and only after the user said YES.
  */
 object WhatsAppFlow {
     private const val TIMEOUT_MS = 25_000L
     private const val POLL_MS = 500L
     private const val FIRST_DELAY_MS = 1_500L
 
-    fun send(context: Context, phone: String, message: String, onResult: (Boolean) -> Unit) {
+    /**
+     * @param clickSend true when the Accessibility service is connected and may click Send.
+     * @param onResult true when the chat opened (and was sent when clickSend is true).
+     */
+    fun send(
+        context: Context,
+        phone: String,
+        message: String,
+        clickSend: Boolean,
+        onResult: (Boolean) -> Unit,
+    ) {
         val appContext = context.applicationContext
-        if (MimiAccessibilityService.instance == null) {
+        if (!openChat(appContext, phone, message)) {
             onResult(false)
             return
         }
-        if (!openChat(appContext, phone)) {
+        if (!clickSend) {
+            onResult(true)
+            return
+        }
+        if (MimiAccessibilityService.instance == null) {
             onResult(false)
             return
         }
         val handler = Handler(Looper.getMainLooper())
         val deadline = System.currentTimeMillis() + TIMEOUT_MS
-        var typed = false
 
         fun poll() {
             val service = MimiAccessibilityService.instance
@@ -37,10 +52,7 @@ object WhatsAppFlow {
                 onResult(false)
                 return
             }
-            if (!typed) {
-                typed = service.typeInWhatsAppChat(message)
-            }
-            if (typed && service.clickSendInWhatsApp()) {
+            if (service.clickSendInWhatsApp()) {
                 onResult(true)
                 return
             }
@@ -54,8 +66,16 @@ object WhatsAppFlow {
         handler.postDelayed({ poll() }, FIRST_DELAY_MS)
     }
 
-    private fun openChat(context: Context, phone: String): Boolean {
-        val uri = Uri.parse("https://wa.me/$phone")
+    /** Opens the WhatsApp chat with this number, without text. Used by "open whatsapp chat <name>". */
+    fun openChatOnly(context: Context, phone: String): Boolean = openChat(context, phone, null)
+
+    private fun openChat(context: Context, phone: String, message: String?): Boolean {
+        val uri = if (message == null) {
+            Uri.parse("https://wa.me/$phone")
+        } else {
+            val encodedText = runCatching { URLEncoder.encode(message, "UTF-8") }.getOrNull() ?: message
+            Uri.parse("https://wa.me/$phone?text=$encodedText")
+        }
         for (pkg in listOf("com.whatsapp", "com.whatsapp.w4b")) {
             val intent = Intent(Intent.ACTION_VIEW, uri).apply {
                 setPackage(pkg)

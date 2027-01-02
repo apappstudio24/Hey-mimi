@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import java.util.Locale
@@ -14,6 +15,9 @@ import java.util.Locale
  */
 object VoiceStatus {
     val voiceLanguageOptions = listOf("Tanglish", "Tamil", "English")
+
+    const val TAMIL_VOICE_NOTE =
+        "Google Text-to-speech-ல Tamil voice data install பண்ணுங்க பாஸ்."
 
     fun label(value: String): String = when (value.lowercase(Locale.ROOT)) {
         "tamil" -> "Tamil (ta-IN)"
@@ -33,7 +37,10 @@ object VoiceStatus {
         return runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
     }
 
-    /** Checks the Android TTS engine for the Tamil (ta-IN) voice. Result is delivered on the main thread. */
+    /**
+     * Checks the Android TTS engine for the Tamil (ta-IN) voice:
+     * isLanguageAvailable(ta_IN) and the tts.voices list. Result is delivered on the main thread.
+     */
     fun isTamilVoiceInstalled(context: Context, onResult: (Boolean) -> Unit) {
         val mainHandler = Handler(Looper.getMainLooper())
         var engineRef: TextToSpeech? = null
@@ -47,7 +54,10 @@ object VoiceStatus {
                     val result = runCatching {
                         current?.isLanguageAvailable(Locale("ta", "IN"))
                     }.getOrNull()
-                    result != null && result >= TextToSpeech.LANG_AVAILABLE
+                    val voices = runCatching { current?.voices }.getOrNull().orEmpty()
+                    val hasVoice = voices.any { it.locale.language.equals("ta", ignoreCase = true) }
+                    result != null && result >= TextToSpeech.LANG_AVAILABLE &&
+                        (voices.isEmpty() || hasVoice)
                 } else {
                     false
                 }
@@ -64,17 +74,28 @@ object VoiceStatus {
 
     fun openVoiceInputSettings(context: Context) {
         runCatching {
-            val intent = Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS)
+            val intent = Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
         }
     }
 
-    fun openTtsInstall(context: Context) {
-        runCatching {
-            val intent = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
+    /** Opens the system text-to-speech settings screen, then the voice input settings as a fallback. */
+    fun openTtsSettings(context: Context) {
+        val appContext = context.applicationContext
+        val candidates = listOf(
+            Intent("com.android.settings.TTS_SETTINGS"),
+            Intent(Settings.ACTION_VOICE_INPUT_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS),
+        )
+        for (intent in candidates) {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
+            val resolved = runCatching {
+                intent.resolveActivity(appContext.packageManager) != null
+            }.getOrDefault(false)
+            if (!resolved) continue
+            val opened = runCatching { appContext.startActivity(intent) }.isSuccess
+            if (opened) return
         }
     }
 }

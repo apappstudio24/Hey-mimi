@@ -30,6 +30,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +51,7 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.mimi.app.studio.data.ModelDownloadWorker
@@ -59,6 +62,7 @@ import com.mimi.app.studio.ui.theme.MimiGreen
 import com.mimi.app.studio.ui.theme.MimiMagenta
 import com.mimi.app.studio.ui.theme.MimiTextPrimary
 import com.mimi.app.studio.ui.theme.MimiTextSecondary
+import com.mimi.app.studio.voice.VoiceStatus
 import org.json.JSONObject
 
 private data class CatalogModel(
@@ -81,6 +85,7 @@ fun ModelCatalogScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val workManager = remember(context) { WorkManager.getInstance(context.applicationContext) }
     var refreshTick by remember { mutableIntStateOf(0) }
     var pendingDownload by remember { mutableStateOf<CatalogModel?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -140,13 +145,19 @@ fun ModelCatalogScreen(
         ) {
             items(models.size) { index ->
                 val model = models[index]
-                val installed = remember(refreshTick, model.id) {
+                val workInfos by workManager
+                    .getWorkInfosForUniqueWorkFlow("model_download_${model.id}")
+                    .collectAsState(initial = emptyList())
+                val workInfo = workInfos.firstOrNull()
+                val fileExists = remember(refreshTick, workInfo?.state, model.fileName) {
                     model.fileName.isNotBlank() &&
                         ModelDownloadWorker.modelFile(context, model.fileName).exists()
                 }
                 CatalogRow(
                     model = model,
-                    installed = installed,
+                    workInfo = workInfo,
+                    fileExists = fileExists,
+                    context = context,
                     onUse = {
                         val file = ModelDownloadWorker.modelFile(context, model.fileName)
                         viewModel.useCatalogModel(model.fileName, file.absolutePath)
@@ -156,12 +167,18 @@ fun ModelCatalogScreen(
                         message = null
                         pendingDownload = model
                     },
+                    onCancel = {
+                        workManager.cancelUniqueWork("model_download_${model.id}")
+                        viewModel.logEvent("Model", "Download cancelled: ${model.name}")
+                        message = "Download cancelled for ${model.name}."
+                    },
                 )
             }
             item {
                 Text(
-                    text = "Downloads use WorkManager and save into app-private storage. " +
-                        "A model is not loaded or run in this version.",
+                    text = "Downloads use WorkManager, show progress, resume from a partial file, " +
+                        "and save into app-private storage. Only checked links have a Download button. " +
+                        "Only .task models are accepted.",
                     color = MimiTextSecondary,
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
@@ -189,8 +206,7 @@ fun ModelCatalogScreen(
             },
             text = {
                 Text(
-                    text = "Size: about ${toDownload.sizeMb} MB.\nFree storage: about $freeMb MB." +
-                        if (!toDownload.verified) "\nThe link is unverified. Check it before use." else "",
+                    text = "Size: about ${toDownload.sizeMb} MB.\nFree storage: about $freeMb MB.",
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
                 )
@@ -224,10 +240,40 @@ fun ModelCatalogScreen(
 @Composable
 private fun CatalogRow(
     model: CatalogModel,
-    installed: Boolean,
+    workInfo: WorkInfo?,
+    fileExists: Boolean,
+    context: Context,
     onUse: () -> Unit,
     onDownload: () -> Unit,
+    onCancel: () -> Unit,
 ) {
+    val isSystemVoice = model.type == "system_voice"
+    var tamilInstalled by remember { mutableStateOf<Boolean?>(null) }
+    if (isSystemVoice) {
+        LaunchedEffect(model.id) {
+            VoiceStatus.isTamilVoiceInstalled(context) { installed -> tamilInstalled = installed }
+        }
+    }
+    val running = workInfo?.state == WorkInfo.State.RUNNING || workInfo?.state == WorkInfo.State.ENQUEUED
+    val progress = workInfo?.progress?.getInt(ModelDownloadWorker.KEY_PROGRESS, -1) ?: -1
+    val statusText = when {
+        isSystemVoice -> when (tamilInstalled) {
+            true -> "Installed"
+            false -> "Missing"
+            null -> "Checking..."
+        }
+        running -> if (progress >= 0) "Downloading $progress%" else "Downloading..."
+        workInfo?.state == WorkInfo.State.SUCCEEDED || fileExists -> "Installed"
+        workInfo?.state == WorkInfo.State.FAILED -> "Failed"
+        else -> "Not downloaded"
+    }
+    val statusColor = when {
+        statusText == "Installed" -> MimiGreen
+        statusText == "Failed" || statusText == "Missing" -> Color(0xFFF87171)
+        running -> MimiCyan
+        else -> MimiTextSecondary
+    }
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -256,12 +302,22 @@ private fun CatalogRow(
                 )
             }
             Spacer(Modifier.height(2.dp))
-            Text(
-                text = "Purpose: ${model.purpose}" + if (model.type == "system_voice") " (system voice)" else "",
-                color = MimiCyan,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Purpose: ${model.purpose}" +
+                        if (isSystemVoice) " (system voice)" else "",
+                    color = MimiCyan,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = statusText,
+                    color = statusColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
             Spacer(Modifier.height(4.dp))
             Text(
                 text = model.notes,
@@ -269,34 +325,60 @@ private fun CatalogRow(
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
             )
+            if (isSystemVoice && tamilInstalled == false) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = VoiceStatus.TAMIL_VOICE_NOTE,
+                    color = Color(0xFFFBBF24),
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                )
+            }
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!model.verified && model.url.isNotBlank()) {
-                    UnverifiedLabel()
-                    Spacer(Modifier.width(6.dp))
-                }
-                if (model.url.isNotBlank()) {
-                    TextButton(
-                        onClick = onDownload,
-                        colors = ButtonDefaults.textButtonColors(contentColor = MimiCyan),
-                    ) {
-                        Text("Download", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                when {
+                    isSystemVoice -> {
+                        if (tamilInstalled == false) {
+                            TextButton(
+                                onClick = { VoiceStatus.openTtsSettings(context) },
+                                colors = ButtonDefaults.textButtonColors(contentColor = MimiCyan),
+                            ) {
+                                Text("Open TTS settings", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                            }
+                        }
                     }
-                }
-                if (installed) {
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "On phone",
-                        color = MimiGreen,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    TextButton(
-                        onClick = onUse,
-                        colors = ButtonDefaults.textButtonColors(contentColor = MimiGreen),
-                    ) {
-                        Text("Use", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                    !model.verified -> {
+                        UnverifiedLabel()
+                    }
+                    running -> {
+                        TextButton(
+                            onClick = onCancel,
+                            colors = ButtonDefaults.textButtonColors(contentColor = MimiMagenta),
+                        ) {
+                            Text("Cancel", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                        }
+                    }
+                    else -> {
+                        val installed = workInfo?.state == WorkInfo.State.SUCCEEDED || fileExists
+                        if (installed) {
+                            TextButton(
+                                onClick = onUse,
+                                colors = ButtonDefaults.textButtonColors(contentColor = MimiGreen),
+                            ) {
+                                Text("Use", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                            }
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        TextButton(
+                            onClick = onDownload,
+                            colors = ButtonDefaults.textButtonColors(contentColor = MimiCyan),
+                        ) {
+                            Text(
+                                text = if (installed) "Download again" else "Download",
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 13.sp,
+                            )
+                        }
                     }
                 }
             }
@@ -307,13 +389,13 @@ private fun CatalogRow(
 @Composable
 private fun UnverifiedLabel() {
     Text(
-        text = "Unverified link",
+        text = "Link not verified yet",
         color = Color(0xFFFBBF24),
-        fontSize = 10.sp,
+        fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier
             .border(1.dp, Color(0xFFFBBF24).copy(alpha = 0.5f), RoundedCornerShape(50))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
 

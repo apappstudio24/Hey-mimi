@@ -4,10 +4,12 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
 
 /**
  * Wraps Android TextToSpeech. Language and speed follow the app settings.
+ * When Tamil voice data is missing, it speaks with the English voice and tells the listener once.
  */
 class TamilTtsController(
     context: Context,
@@ -15,6 +17,7 @@ class TamilTtsController(
 ) {
     interface Listener {
         fun onLanguageUnavailable(language: String)
+        fun onSpeakingFinished() {}
     }
 
     private val appContext = context.applicationContext
@@ -26,6 +29,9 @@ class TamilTtsController(
     private var pendingText: String? = null
     private var warnedLanguage: String? = null
     private var pendingTamilCheck: ((Boolean) -> Unit)? = null
+    private var speaking = false
+    private var utteranceCounter = 0
+    private var currentUtteranceId: String? = null
 
     init {
         runOnMain { createEngine() }
@@ -62,19 +68,26 @@ class TamilTtsController(
                 pendingText = text
                 return@runOnMain
             }
+            val utteranceId = "mimi_reply_${++utteranceCounter}"
+            currentUtteranceId = utteranceId
+            speaking = true
             runCatching {
-                current.speak(text, TextToSpeech.QUEUE_FLUSH, null, "mimi_reply")
+                current.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
             }
         }
     }
 
     fun stop() {
         pendingText = null
+        speaking = false
+        currentUtteranceId = null
         runOnMain { runCatching { engine?.stop() } }
     }
 
     fun shutdown() {
         pendingText = null
+        speaking = false
+        currentUtteranceId = null
         runOnMain {
             runCatching { engine?.stop() }
             runCatching { engine?.shutdown() }
@@ -101,8 +114,11 @@ class TamilTtsController(
                 val queued = pendingText
                 pendingText = null
                 if (queued != null) {
+                    val utteranceId = "mimi_reply_${++utteranceCounter}"
+                    currentUtteranceId = utteranceId
+                    speaking = true
                     runCatching {
-                        engine?.speak(queued, TextToSpeech.QUEUE_FLUSH, null, "mimi_reply")
+                        engine?.speak(queued, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
                     }
                 }
                 val check = pendingTamilCheck
@@ -113,27 +129,65 @@ class TamilTtsController(
                 }
             }
         }
+        engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) = Unit
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                notifyDone(utteranceId)
+            }
+
+            override fun onError(utteranceId: String?, errorCode: Int) {
+                notifyDone(utteranceId)
+            }
+
+            override fun onDone(utteranceId: String?) {
+                notifyDone(utteranceId)
+            }
+        })
+    }
+
+    private fun notifyDone(utteranceId: String?) {
+        mainHandler.post {
+            if (!speaking) return@post
+            if (utteranceId != null && currentUtteranceId != null && utteranceId != currentUtteranceId) {
+                return@post
+            }
+            speaking = false
+            currentUtteranceId = null
+            listener.onSpeakingFinished()
+        }
     }
 
     private fun isTamilInstalled(current: TextToSpeech): Boolean {
         val result = runCatching { current.isLanguageAvailable(Locale("ta", "IN")) }
             .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
-        return result >= TextToSpeech.LANG_AVAILABLE
+        if (result < TextToSpeech.LANG_AVAILABLE) return false
+        val voices = runCatching { current.voices }.getOrNull().orEmpty()
+        if (voices.isEmpty()) return true
+        return voices.any { it.locale.language.equals("ta", ignoreCase = true) }
     }
 
     private fun applyLanguage() {
         val current = engine ?: return
         if (!ready) return
-        val locale = if (language.equals("English", ignoreCase = true)) {
-            Locale("en", "IN")
-        } else {
-            Locale("ta", "IN")
-        }
-        val result = runCatching { current.setLanguage(locale) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+        val wantsEnglish = language.equals("English", ignoreCase = true)
+        val locale = if (wantsEnglish) Locale("en", "IN") else Locale("ta", "IN")
+        var result = runCatching { current.setLanguage(locale) }
+            .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
         if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-            if (warnedLanguage != language) {
-                warnedLanguage = language
-                listener.onLanguageUnavailable(language)
+            if (!wantsEnglish) {
+                // Tamil voice missing: speak with the English voice and tell the listener once.
+                runCatching { current.setLanguage(Locale("en", "IN")) }
+                if (warnedLanguage != "Tamil") {
+                    warnedLanguage = "Tamil"
+                    listener.onLanguageUnavailable("Tamil")
+                }
+            } else if (warnedLanguage != "English") {
+                warnedLanguage = "English"
+                result = runCatching { current.setLanguage(Locale.US) }
+                    .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+                listener.onLanguageUnavailable("English")
             }
         }
     }

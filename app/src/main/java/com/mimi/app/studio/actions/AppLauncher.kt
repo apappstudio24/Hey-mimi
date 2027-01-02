@@ -7,132 +7,157 @@ import android.net.Uri
 import android.provider.Settings
 import java.net.URLEncoder
 import java.util.Locale
+import org.json.JSONObject
 
 /**
- * Opens common phone apps from simple spoken commands.
+ * Opens phone apps from spoken commands. App names, labels and package names come from
+ * assets/app_aliases.json, so new apps can be added without code changes.
  */
 object AppLauncher {
-    enum class Target(val label: String, val packageName: String) {
-        WHATSAPP("வாட்ஸ்அப்", "com.whatsapp"),
-        YOUTUBE("யூடியூப்", "com.google.android.youtube"),
-        DIALER("டயலர்", "com.google.android.dialer"),
-        SETTINGS("செட்டிங்ஸ்", "com.android.settings"),
-    }
+    data class AppTarget(
+        val key: String,
+        val label: String,
+        val packages: List<String>,
+        val aliases: List<String>,
+        val special: String = "",
+    )
 
     data class LaunchResult(
-        val target: Target,
+        val target: AppTarget,
         val success: Boolean,
         val packageName: String,
         val message: String,
     )
 
-    private val triggers: Map<Target, List<String>> = mapOf(
-        Target.WHATSAPP to listOf(
-            "open whatsapp",
-            "whatsapp open pannu",
-            "whatsapp open panu",
-            "whatsapp open",
-            "whatsapp thira",
-            "whatsapp thirakka",
-            "வாட்ஸ்அப் ஓபன் பண்ணு",
-            "வாட்ஸ்அப் ஓபன் பணு",
-            "வாட்ஸ்அப்பைத் திறக்கவும்",
-            "வாட்ஸ்அப் ஓபன்",
-            "வாட்ஸ்அப் திற",
-            "வாட்ஸ்அப் திறக்க",
-        ),
-        Target.YOUTUBE to listOf(
-            "open youtube",
-            "youtube open pannu",
-            "youtube open panu",
-            "youtube open",
-            "youtube thira",
-            "youtube thirakka",
-            "யூடியூப் ஓபன் பண்ணு",
-            "யூடியூப் ஓபன் பணு",
-            "யூடியூப்பைத் திறக்கவும்",
-            "யூடியூப் ஓபன்",
-            "யூடியூப் திற",
-            "யூடியூப் திறக்க",
-        ),
-        Target.DIALER to listOf(
-            "open dialer",
-            "dialer open pannu",
-            "open phone app",
-            "open phone dialer",
-            "phone dialer thira",
-            "டயலர் ஓபன் பண்ணு",
-            "டயலர் ஓபன்",
-            "டயலர் திற",
-            "டயலரைத் திறக்கவும்",
-            "போன் அப்பைத் திற",
-            "போன் அப் திற",
-            "போன் திற",
-        ),
-        Target.SETTINGS to listOf(
-            "open settings",
-            "open phone settings",
-            "phone settings open",
-            "phone settings thira",
-            "settings open pannu",
-            "settings thira",
-            "செட்டிங்ஸ் ஓபன் பண்ணு",
-            "செட்டிங்ஸ் ஓபன்",
-            "செட்டிங்ஸ் திற",
-            "செட்டிங்ஸைத் திறக்கவும்",
-            "ஃபோன் செட்டிங்ஸ் திற",
-            "ஃபோன் செட்டிங்ஸ் ஓபன்",
-            "ஃபோன் செட்டிங்ஸ்",
-        ),
+    private const val APPS_ASSET = "app_aliases.json"
+
+    private val commandWords = setOf(
+        "open", "please", "app", "pannu", "panu", "pannunga", "thira", "thirakka",
+        "ஓபன்", "திற", "திறக்க", "திறக்கவும்", "பண்ணு", "பணு", "பண்ணுங்க",
+        "அப்", "தயவுசெய்து",
     )
 
-    private val normalizedTriggers: List<Pair<Target, String>> by lazy {
-        triggers.flatMap { (target, phrases) ->
-            phrases.map { phrase -> target to normalize(phrase) }
-        }
-    }
-
-    private val youtubeWords = setOf("youtube", "யூடியூப்", "யூடியூப்ல", "யூடியூப்பில்", "யூடியூபில்")
+    private val youtubeWords = setOf(
+        "youtube", "யூடியூப்", "யூடியூப்ல", "யூடியூப்பில்", "யூடியூபில்",
+    )
 
     private val youtubeStopWords = setOf(
         "open", "youtube", "யூடியூப்", "யூடியூப்ல", "யூடியூப்பில்", "யூடியூபில்",
-        "search", "தேடு", "தேடுங்க", "தேடணும்", "தேடி", "தேட",
+        "search", "play", "please",
+        "தேடு", "தேடுங்க", "தேடணும்", "தேடி", "தேட",
         "pannu", "panu", "பண்ணு", "பணு", "பண்ணுங்க",
-        "la", "ல", "in", "on", "the", "please", "for", "me",
+        "la", "ல",
     )
 
-    fun match(input: String): Target? {
+    private val spokenNumbers = mapOf(
+        "zero" to "0", "one" to "1", "two" to "2", "three" to "3", "four" to "4",
+        "five" to "5", "six" to "6", "seven" to "7", "eight" to "8", "nine" to "9",
+        "ten" to "10", "eleven" to "11", "twelve" to "12", "thirteen" to "13",
+        "fourteen" to "14", "fifteen" to "15", "sixteen" to "16", "seventeen" to "17",
+        "eighteen" to "18", "nineteen" to "19", "twenty" to "20", "thirty" to "30",
+        "forty" to "40", "fifty" to "50", "sixty" to "60", "seventy" to "70",
+        "eighty" to "80", "ninety" to "90", "hundred" to "100", "thousand" to "1000",
+    )
+
+    private var cachedApps: List<AppTarget>? = null
+    private var cachedFor: Context? = null
+
+    private fun apps(context: Context): List<AppTarget> {
+        val appContext = context.applicationContext
+        val existing = cachedApps
+        if (existing != null && cachedFor === appContext) return existing
+        val loaded = runCatching {
+            val raw = appContext.assets.open(APPS_ASSET).bufferedReader().use { it.readText() }
+            val array = JSONObject(raw).optJSONArray("apps") ?: return emptyList()
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val key = item.optString("key")
+                val label = item.optString("label").ifBlank { key }
+                val packagesArray = item.optJSONArray("packages")
+                val packages = if (packagesArray != null) {
+                    (0 until packagesArray.length()).map { packagesArray.optString(it) }
+                        .filter { it.isNotBlank() }
+                } else {
+                    emptyList()
+                }
+                val aliasesArray = item.optJSONArray("aliases")
+                val aliases = if (aliasesArray != null) {
+                    (0 until aliasesArray.length()).map { aliasesArray.optString(it) }
+                        .filter { it.isNotBlank() }
+                } else {
+                    emptyList()
+                }
+                AppTarget(
+                    key = key,
+                    label = label,
+                    packages = packages,
+                    aliases = aliases,
+                    special = item.optString("special"),
+                )
+            }
+        }.getOrDefault(emptyList())
+        cachedApps = loaded
+        cachedFor = appContext
+        return loaded
+    }
+
+    /** Returns the app for "open <app>" style commands, or an unknown-app target for other "open <x>" commands. */
+    fun match(context: Context, input: String): AppTarget? {
         val compact = normalize(input)
         if (compact.isEmpty()) return null
-        return normalizedTriggers.firstOrNull { (_, trigger) ->
-            if (trigger.isEmpty()) return@firstOrNull false
-            compact == trigger ||
-                compact.startsWith("$trigger ") ||
-                compact.endsWith(" $trigger") ||
-                compact.contains(" $trigger ") ||
-                (trigger.any { it.code > 127 } && compact.contains(trigger))
-        }?.first
+        for (app in apps(context)) {
+            for (rawAlias in app.aliases) {
+                val alias = normalize(rawAlias)
+                if (alias.isEmpty()) continue
+                if (matchesAlias(compact, alias)) return app
+            }
+        }
+        val openMatch = Regex("^(?:please |தயவுசெய்து )?open (.+)$").find(compact)
+        if (openMatch != null) {
+            val rest = openMatch.groupValues[1]
+            val cleaned = rest.split(" ")
+                .filter { it.isNotBlank() && it !in commandWords }
+                .joinToString(" ")
+                .trim()
+            if (cleaned.isNotEmpty() && cleaned.split(" ").size <= 4) {
+                return AppTarget(
+                    key = "unknown",
+                    label = cleaned,
+                    packages = emptyList(),
+                    aliases = listOf(cleaned),
+                    special = "missing",
+                )
+            }
+        }
+        return null
+    }
+
+    private fun matchesAlias(compact: String, alias: String): Boolean {
+        if (compact == alias) return true
+        if (!" $compact ".contains(" $alias ")) return false
+        val leftover = compact.split(" ")
+            .filter { it.isNotBlank() && it !in commandWords }
+            .joinToString(" ")
+        return leftover == alias
     }
 
     /**
-     * Returns the YouTube search query for commands such as "open YouTube search song",
-     * "youtube la song search pannu" and "யூடியூப்ல <query> தேடு". Returns null when the
-     * input is not a YouTube search command.
+     * Returns the cleaned YouTube search query for commands such as
+     * "open YouTube search song", "youtube la song search pannu", "யூடியூப்ல <query> தேடு"
+     * and "youtube song". Returns null when the input is not a YouTube search command
+     * (for example plain "open YouTube").
      */
     fun matchYouTubeSearch(input: String): String? {
-        val lowered = input.lowercase(Locale.ROOT)
-        val tokens = lowered.split(Regex("[\\s,.;:!?\"']+")).filter { it.isNotBlank() }
-        if (tokens.isEmpty()) return null
         val compact = normalize(input)
-        val hasYouTube = tokens.any { normalize(it) in youtubeWords } ||
+        if (compact.isEmpty()) return null
+        val tokens = compact.split(" ")
+        val hasYouTube = tokens.any { it in youtubeWords } ||
             compact.contains("youtube") || compact.contains("யூடியூப்")
         if (!hasYouTube) return null
-        val hasSearch = compact.contains("search") || compact.contains("தேட")
-        if (!hasSearch) return null
-        val query = compact.split(" ")
-            .map { it.trim() }
-            .filter { it.isNotEmpty() && it !in youtubeStopWords }
-            .joinToString(" ")
+        val queryTokens = tokens
+            .filter { it.isNotEmpty() && it !in youtubeStopWords && it !in youtubeWords }
+            .map { token -> spokenNumbers[token] ?: token }
+        val query = queryTokens.joinToString(" ").trim()
         return query.takeIf { it.isNotBlank() }
     }
 
@@ -168,49 +193,47 @@ object AppLauncher {
      * Launches the target app. Returns the real result. Never reports success
      * when the launch failed.
      */
-    fun open(context: Context, target: Target): LaunchResult {
-        val intent = when (target) {
-            Target.WHATSAPP -> packageLaunchIntent(
-                context,
-                listOf("com.whatsapp", "com.whatsapp.w4b"),
-            )
-            Target.YOUTUBE -> packageLaunchIntent(
-                context,
-                listOf("com.google.android.youtube"),
-            )
-            Target.DIALER -> Intent(Intent.ACTION_DIAL)
-            Target.SETTINGS -> Intent(Settings.ACTION_SETTINGS)
+    fun open(context: Context, target: AppTarget): LaunchResult {
+        val appContext = context.applicationContext
+        if (target.special == "missing" || (target.packages.isEmpty() && target.special.isEmpty())) {
+            return LaunchResult(target, false, "", missingMessage(appContext, target))
+        }
+        val intent: Intent? = when (target.special) {
+            "dial" -> Intent(Intent.ACTION_DIAL)
+            "settings" -> Intent(Settings.ACTION_SETTINGS)
+            else -> packageLaunchIntent(appContext, target.packages)
         }
         if (intent == null) {
-            return LaunchResult(target, false, target.packageName, failMessage(target))
+            return LaunchResult(target, false, target.packages.firstOrNull().orEmpty(), missingMessage(appContext, target))
         }
         val launched = try {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
+            appContext.startActivity(intent)
             true
         } catch (error: ActivityNotFoundException) {
             false
         } catch (error: Exception) {
             false
         }
-        val pkg = intent.component?.packageName ?: intent.`package` ?: target.packageName
+        val pkg = intent.component?.packageName
+            ?: intent.`package`
+            ?: target.packages.firstOrNull().orEmpty()
         return if (launched) {
-            LaunchResult(target, true, pkg, successMessage(target))
+            LaunchResult(target, true, pkg, "சரி பாஸ், ${target.label} திறக்கிறேன்.")
         } else {
-            LaunchResult(target, false, pkg, failMessage(target))
+            LaunchResult(target, false, pkg, missingMessage(appContext, target))
         }
     }
 
-    private fun successMessage(target: Target): String =
-        "சரி பாஸ், ${target.label} திறக்கிறேன்."
-
-    private fun failMessage(target: Target): String =
-        "${target.label} இந்த ஃபோன்ல இல்ல பாஸ்."
+    private fun missingMessage(context: Context, target: AppTarget): String {
+        val name = if (target.key == "unknown") target.label else target.label
+        return "$name இந்த ஃபோன்ல கண்டுபிடிக்க முடியல பாஸ்."
+    }
 
     private fun packageLaunchIntent(context: Context, packages: List<String>): Intent? {
         val manager = context.packageManager
         for (pkg in packages) {
-            val intent = manager.getLaunchIntentForPackage(pkg)
+            val intent = runCatching { manager.getLaunchIntentForPackage(pkg) }.getOrNull()
             if (intent != null) return intent
         }
         return null

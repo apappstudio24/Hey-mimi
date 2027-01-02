@@ -1,0 +1,165 @@
+{
+  "apps": [
+    {
+      "key": "whatsapp",
+      "label": "வாட்ஸ்அப்",
+      "packages": ["com.whatsapp", "com.whatsapp.w4b"],
+      "aliases": ["whatsapp", "watsapp", "வாட்ஸ்அப்"],
+      "special": ""
+    },
+    {
+      "key": "youtube",
+      "label": "யூடியூப்",
+      "packages": ["com.google.android.youtube"],
+      "aliases": ["youtube", "யூடியூப்"],
+      "special": ""
+    },
+    {
+      "key": "phone",
+      "label": "டயலர்",
+      "packages": ["com.google.android.dialer", "com.android.dialer"],
+      "aliases": ["dialer", "phone", "phone dialer", "டயலர்", "போன்", "போன் அப்"],
+      "special": "dial"
+    },
+    {
+      "key": "settings",
+      "label": "செட்டிங்ஸ்",
+      "packages": ["com.android.settings"],
+      "aliases": ["setting", "settings", "phone settings", "செட்டிங்ஸ்", "ஃபோன் செட்டிங்ஸ்"],
+      "special": "settings"
+    },
+    {
+      "key": "instagram",
+      "label": "இன்ஸ்டாகிராம்",
+      "packages": ["com.instagram.android"],
+      "aliases": ["instagram", "insta", "இன்ஸ்டாகிராம்"],
+      "special": ""
+    },
+    {
+      "key": "facebook",
+      "label": "ஃபேஸ்புக்",
+      "packages": ["com.facebook.katana", "com.facebook.lite"],
+      "aliases": ["facebook", "fb", "ஃபேஸ்புக்"],
+      "special": ""
+    },
+    {
+      "key": "gmail",
+      "label": "ஜிமெயில்",
+      "packages": ["com.google.android.gm"],
+      "aliases": ["gmail", "ஜிமெயில்"],
+      "special": ""
+    },
+    {
+      "key": "chrome",
+      "label": "குரோம்",
+      "packages": ["com.android.chrome"],
+      "aliases": ["chrome", "browser", "குரோம்"],
+      "special": ""
+    },
+    {
+      "key": "maps",
+      "label": "கூகுள் மேப்ஸ்",
+      "packages": ["com.google.android.apps.maps"],
+      "aliases": ["maps", "google maps", "மேப்ஸ்", "கூகுள் மேப்ஸ்"],
+      "special": ""
+    },
+    {
+      "key": "camera",
+      "label": "கேமரா",
+      "packages": ["com.android.camera", "com.google.android.GoogleCamera", "com.android.camera2"],
+      "aliases": ["camera", "கேமரா"],
+      "special": ""
+    },
+    {
+      "key": "calculator",
+      "label": "கால்குலேட்டர்",
+      "packages": ["com.google.android.calculator", "com.android.calculator2"],
+      "aliases": ["calculator", "கால்குலேட்டர்"],
+      "special": ""
+    },
+    {
+      "key": "clock",
+      "label": "கடிகாரம்",
+      "packages": ["com.google.android.deskclock", "com.android.deskclock"],
+      "aliases": ["clock", "alarm", "கடிகாரம்", "அலாரம்"],
+      "special": ""
+    },
+    {
+      "key": "contacts",
+      "label": "கான்டாக்ட்ஸ்",
+      "packages": ["com.google.android.contacts", "com.android.contacts"],
+      "aliases": ["contacts", "கான்டாக்ட்ஸ்"],
+      "special": ""
+    },
+    {
+      "key": "messages",
+      "label": "மெசேஜஸ்",
+      "packages": ["com.google.android.apps.messaging", "com.android.mms"],
+      "aliases": ["messages", "sms", "மெசேஜஸ்"],
+      "special": ""
+    },
+    {
+      "key": "playstore",
+      "label": "பிளே ஸ்டோர்",
+      "packages": ["com.android.vending"],
+      "aliases": ["play store", "playstore", "பிளே ஸ்டோர்", "கூகுள் பிளே"],
+      "special": ""
+    },
+    {
+      "key": "telegram",
+      "label": "டெலிகிராம்",
+      "packages": ["org.telegram.messenger"],
+      "aliases": ["telegram", "டெலிகிராம்"],
+      "special": ""
+    },
+    {
+      "key": "spotify",
+      "label": "ஸ்பாட்டிஃபை",
+      "packages": ["com.spotify.music"],
+      "aliases": ["spotify", "ஸ்பாட்டிஃபை"],
+      "special": ""
+    },
+    {
+      "key": "swiggy",
+      "label": "ஸ்விக்கி",
+      "packages": ["in.swiggy.android"],
+      "aliases": ["swiggy", "ஸ்விக்கி"],
+      "special": ""
+    },
+    {
+      "key": "zomato",
+      "label": "சொமாட்டோ",
+      "packages": ["com.application.zomato"],
+      "aliases": ["zomato", "சொமாட்டோ"],
+      "special": ""
+    },
+    {
+      "key": "phonepe",
+      "label": "போன்பே",
+      "packages": ["com.phonepe.app"],
+      "aliases": ["phonepe", "போன்பே"],
+      "special": ""
+    },
+    {
+      "key": "gpay",
+      "label": "ஜிபே",
+      "packages": ["com.google.android.apps.nbu.paisa.user"],
+      "aliases": ["gpay", "google pay", "ஜிபே"],
+      "special": ""
+    },
+    {
+      "key": "paytm",
+      "label": "பேடிஎம்",
+      "packages": ["net.one97.paytm"],
+      "aliases": ["paytm", "பேடிஎம்"],
+      "special": ""
+    },
+    {
+      "key": "twitter",
+      "label": "ட்விட்டர்",
+      "packages": ["com.twitter.android", "com.x.android"],
+      "aliases": ["twitter", "ட்விட்டர்"],
+      "special": ""
+    }
+  ]
+}

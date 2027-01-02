@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.io.IOException
@@ -25,9 +26,13 @@ data class MimiSettings(
     val voiceLanguage: String = "Tanglish",
     val ttsSpeed: Float = 1.0f,
     val onlineMode: Boolean = false,
+    val handsFree: Boolean = true,
     val capsuleShown: Boolean = true,
     val capsuleShownOnLockScreen: Boolean = true,
     val capsulePositionReset: Boolean = false,
+    val capsuleX: Int = Int.MIN_VALUE,
+    val capsuleY: Int = Int.MIN_VALUE,
+    val capsulePermissionHintShown: Boolean = false,
     val onboardingDone: Boolean = false,
     val pocoAutostartConfirmed: Boolean = false,
 )
@@ -44,9 +49,13 @@ class SettingsRepository(context: Context) {
         val voiceLanguage = stringPreferencesKey("voice_language")
         val ttsSpeed = floatPreferencesKey("tts_speed")
         val onlineMode = booleanPreferencesKey("online_mode")
+        val handsFree = booleanPreferencesKey("hands_free")
         val capsuleShown = booleanPreferencesKey("capsule_shown")
         val capsuleShownOnLockScreen = booleanPreferencesKey("capsule_shown_on_lock_screen")
         val capsulePositionReset = booleanPreferencesKey("capsule_position_reset")
+        val capsuleX = intPreferencesKey("capsule_x")
+        val capsuleY = intPreferencesKey("capsule_y")
+        val capsulePermissionHintShown = booleanPreferencesKey("capsule_permission_hint_shown")
         val onboardingDone = booleanPreferencesKey("onboarding_done")
         val pocoAutostartConfirmed = booleanPreferencesKey("poco_autostart_confirmed")
     }
@@ -69,9 +78,13 @@ class SettingsRepository(context: Context) {
                 voiceLanguage = preferences[Keys.voiceLanguage] ?: "Tanglish",
                 ttsSpeed = preferences[Keys.ttsSpeed] ?: 1.0f,
                 onlineMode = preferences[Keys.onlineMode] ?: false,
+                handsFree = preferences[Keys.handsFree] ?: true,
                 capsuleShown = preferences[Keys.capsuleShown] ?: true,
                 capsuleShownOnLockScreen = preferences[Keys.capsuleShownOnLockScreen] ?: true,
                 capsulePositionReset = preferences[Keys.capsulePositionReset] ?: false,
+                capsuleX = preferences[Keys.capsuleX] ?: Int.MIN_VALUE,
+                capsuleY = preferences[Keys.capsuleY] ?: Int.MIN_VALUE,
+                capsulePermissionHintShown = preferences[Keys.capsulePermissionHintShown] ?: false,
                 onboardingDone = preferences[Keys.onboardingDone] ?: false,
                 pocoAutostartConfirmed = preferences[Keys.pocoAutostartConfirmed] ?: false,
             )
@@ -89,6 +102,8 @@ class SettingsRepository(context: Context) {
 
     suspend fun setOnlineMode(value: Boolean) = dataStore.edit { it[Keys.onlineMode] = value }
 
+    suspend fun setHandsFree(value: Boolean) = dataStore.edit { it[Keys.handsFree] = value }
+
     suspend fun setCapsuleShown(value: Boolean) = dataStore.edit { it[Keys.capsuleShown] = value }
 
     suspend fun setCapsuleShownOnLockScreen(value: Boolean) =
@@ -96,6 +111,14 @@ class SettingsRepository(context: Context) {
 
     suspend fun setCapsulePositionReset(value: Boolean) =
         dataStore.edit { it[Keys.capsulePositionReset] = value }
+
+    suspend fun setCapsulePosition(x: Int, y: Int) = dataStore.edit {
+        it[Keys.capsuleX] = x
+        it[Keys.capsuleY] = y
+    }
+
+    suspend fun setCapsulePermissionHintShown(value: Boolean) =
+        dataStore.edit { it[Keys.capsulePermissionHintShown] = value }
 
     suspend fun setOnboardingDone(value: Boolean) =
         dataStore.edit { it[Keys.onboardingDone] = value }

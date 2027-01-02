@@ -1,6 +1,42 @@
 {
   "models": [
     {
+      "id": "functiongemma-pocketassist-v5",
+      "name": "FunctionGemma PocketAssist v5 (q8)",
+      "purpose": "chat",
+      "type": "model",
+      "size_mb": 271,
+      "size_bytes": 284368202,
+      "url": "https://huggingface.co/2796gauravc/functiongemma-pocketassist-v5-task/resolve/main/pocketassist_v5_q8_ekv1024.task",
+      "file_name": "pocketassist_v5_q8_ekv1024.task",
+      "verified": true,
+      "notes": "Small MediaPipe .task chat model. Checked on 2026-01-02: the URL returns a 284368202 byte .task bundle (zip with TF_LITE_PREFILL_DECODE, TOKENIZER_MODEL, METADATA)."
+    },
+    {
+      "id": "alif-islamic-v4-base",
+      "name": "Alif Islamic v4 Base (Qwen2.5 1.5B .task)",
+      "purpose": "chat",
+      "type": "model",
+      "size_mb": 903,
+      "size_bytes": 946786704,
+      "url": "https://huggingface.co/ahmedtamseer3/alif-islamic-v4-base/resolve/main/alif-islamic-v4-base.task",
+      "file_name": "alif-islamic-v4-base.task",
+      "verified": true,
+      "notes": "Public MediaPipe .task chat model, no token needed. Checked on 2026-01-02: the URL returns a 946786704 byte .task bundle (zip with TF_LITE_PREFILL_DECODE, TOKENIZER_MODEL, METADATA)."
+    },
+    {
+      "id": "qwen2-5-1-5b-instruct-litert",
+      "name": "Qwen2.5 1.5B Instruct (LiteRT .task, q8)",
+      "purpose": "chat",
+      "type": "model",
+      "size_mb": 1524,
+      "size_bytes": 1597913616,
+      "url": "https://huggingface.co/litert-community/Qwen2.5-1.5B-Instruct/resolve/main/Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+      "file_name": "Qwen2.5-1.5B-Instruct_multi-prefill-seq_q8_ekv1280.task",
+      "verified": true,
+      "notes": "Large MediaPipe/LiteRT .task chat model. Checked on 2026-01-02: the URL returns a 1597913616 byte .task bundle (zip with TF_LITE_PREFILL_DECODE, TOKENIZER_MODEL, METADATA)."
+    },
+    {
       "id": "system-voice-ta",
       "name": "Android Tamil voice (system)",
       "purpose": "voice",
@@ -9,7 +45,7 @@
       "url": "",
       "file_name": "",
       "verified": false,
-      "notes": "Uses Android's built-in Tamil TTS and speech recognition. Install the Tamil voice data from Google Text-to-Speech and Google app settings. No download URL."
+      "notes": "Uses Android's built-in Tamil TTS. Install the Tamil voice data from the system Text-to-speech settings (Google Text-to-speech). No download URL."
     }
   ]
 }

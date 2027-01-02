@@ -1,6 +1,7 @@
 package com.mimi.app.studio.ui
 
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -161,6 +162,17 @@ fun SettingsScreen(
                         onValueChange = viewModel::setGreeting,
                     )
                     SettingDivider()
+                    SettingRow(
+                        title = "Hands-free",
+                        subtitle = "Listen again after Mimi asks a question",
+                    ) {
+                        Switch(
+                            checked = settings.handsFree,
+                            onCheckedChange = viewModel::setHandsFree,
+                            colors = mimiSwitchColors(),
+                        )
+                    }
+                    SettingDivider()
                     VoiceLanguageSetting(
                         selected = settings.voiceLanguage,
                         onSelect = viewModel::setVoiceLanguage,
@@ -177,7 +189,7 @@ fun SettingsScreen(
                         wakeConfigured = wakeConfigured,
                         wakeActive = settings.active && wakeRunning,
                         onOpenVoiceSettings = { VoiceStatus.openVoiceInputSettings(context) },
-                        onInstallTamil = { VoiceStatus.openTtsInstall(context) },
+                        onOpenTtsSettings = { VoiceStatus.openTtsSettings(context) },
                     )
                 }
             }
@@ -190,7 +202,18 @@ fun SettingsScreen(
                     ) {
                         Switch(
                             checked = settings.capsuleShown,
-                            onCheckedChange = viewModel::setCapsuleShown,
+                            onCheckedChange = { checked ->
+                                if (checked && !Settings.canDrawOverlays(context)) {
+                                    if (!settings.capsulePermissionHintShown) {
+                                        viewModel.addMimiMessage(MimiViewModel.CAPSULE_PERMISSION_MSG)
+                                        viewModel.setCapsulePermissionHintShown(true)
+                                    }
+                                    viewModel.setCapsuleShown(true)
+                                    onOpenPermissions()
+                                } else {
+                                    viewModel.setCapsuleShown(checked)
+                                }
+                            },
                             colors = mimiSwitchColors(),
                         )
                     }
@@ -518,7 +541,7 @@ private fun VoiceStatusBlock(
     wakeConfigured: Boolean,
     wakeActive: Boolean,
     onOpenVoiceSettings: () -> Unit,
-    onInstallTamil: () -> Unit,
+    onOpenTtsSettings: () -> Unit,
 ) {
     SettingRow(
         title = "Speech recognizer",
@@ -544,12 +567,21 @@ private fun VoiceStatusBlock(
     ) {
         if (tamilInstalled == false) {
             TextButton(
-                onClick = onInstallTamil,
+                onClick = onOpenTtsSettings,
                 colors = ButtonDefaults.textButtonColors(contentColor = MimiCyan),
             ) {
                 Text("Install", fontWeight = FontWeight.Medium, fontSize = 13.sp)
             }
         }
+    }
+    if (tamilInstalled == false) {
+        Text(
+            text = VoiceStatus.TAMIL_VOICE_NOTE,
+            color = Color(0xFFFBBF24),
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+        )
     }
     SettingDivider()
     SettingRow(

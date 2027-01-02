@@ -3,6 +3,7 @@ package com.mimi.app.studio.ui
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -18,6 +19,7 @@ import com.mimi.app.studio.llm.LlmEngine
 import com.mimi.app.studio.llm.MediaPipeLlmEngine
 import com.mimi.app.studio.reply.ReplyEngine
 import com.mimi.app.studio.reply.RuleReplyEngine
+import com.mimi.app.studio.service.MimiOverlayService
 import com.mimi.app.studio.wake.MimiWakeService
 import java.io.File
 import java.util.Locale
@@ -41,7 +43,11 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
     private val chatRepository = app.chatRepository
     private val logRepository = app.logRepository
     private val llmEngine: LlmEngine = MediaPipeLlmEngine(app)
-    private val replyEngine: ReplyEngine =
+
+    private val _speech = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val speech: SharedFlow<String> = _speech.asSharedFlow()
+
+    private val replyEngine: ReplyEngine by lazy {
         RuleReplyEngine(
             app,
             app.database.pendingActionDao(),
@@ -49,7 +55,13 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
             app.logRepository,
             llmEngine,
             app.database.behaviorRuleDao(),
+            onFlowTimeout = { message ->
+                chatRepository.addMessage("mimi", message)
+                logRepository.log(LogLevels.INFO, "Chat", "Mimi: $message")
+                _speech.tryEmit(message)
+            },
         )
+    }
 
     private val _modelStatus = MutableStateFlow(MODEL_NOT_LOADED)
     val modelStatus: StateFlow<String> = _modelStatus.asStateFlow()
@@ -69,10 +81,7 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
     private val _input = MutableStateFlow("")
     val input: StateFlow<String> = _input.asStateFlow()
 
-    private val _speech = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    val speech: SharedFlow<String> = _speech.asSharedFlow()
-
-    var ttsDialogShown: Boolean = false
+    private var tamilFallbackNoticeShown: Boolean = false
 
     private val _logFilter = MutableStateFlow(LogLevels.FILTER_ALL)
     val logFilter: StateFlow<String> = _logFilter.asStateFlow()
@@ -97,7 +106,14 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
             if (saved.chipFileName.isNotBlank()) {
                 loadModel(saved.chipFileName, saved.chipUri)
             }
+            if (saved.capsuleShown && Settings.canDrawOverlays(app)) {
+                MimiOverlayService.start(app)
+            }
         }
+    }
+
+    suspend fun hasPendingFlow(): Boolean {
+        return runCatching { replyEngine.hasPendingFlow() }.getOrDefault(false)
     }
 
     fun onInputChange(value: String) {
@@ -131,10 +147,27 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
         }
     }
 
+    /** Says once in chat that Tamil voice data is missing, so Mimi speaks with the English voice. */
+    fun onTamilVoiceMissing() {
+        if (tamilFallbackNoticeShown) return
+        tamilFallbackNoticeShown = true
+        viewModelScope.launch {
+            val message = TAMIL_VOICE_MISSING_MSG
+            chatRepository.addMessage("mimi", message)
+            logRepository.log(LogLevels.WARN, "TTS", "Tamil voice missing; using English voice")
+            logRepository.log(LogLevels.INFO, "Chat", "Mimi: $message")
+        }
+    }
+
     fun useCatalogModel(fileName: String, filePath: String) {
         viewModelScope.launch {
+            if (!fileName.endsWith(".task", ignoreCase = true)) {
+                logRepository.log(LogLevels.WARN, "Model", "Rejected non-.task model: $fileName")
+                return@launch
+            }
             settingsRepository.setModel(fileName, filePath)
             logRepository.log(LogLevels.INFO, "Model", "Selected model: $fileName")
+            loadModel(fileName, filePath)
         }
     }
 
@@ -158,9 +191,14 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
             val fileName = withContext(Dispatchers.IO) { resolveDisplayName(uri) }
             if (!fileName.endsWith(".task", ignoreCase = true)) {
                 logRepository.log(LogLevels.WARN, "Model", "Rejected model format: $fileName")
-                chatRepository.addMessage("mimi", MODEL_FORMAT_MSG)
-                logRepository.log(LogLevels.INFO, "Chat", "Mimi: $MODEL_FORMAT_MSG")
-                _speech.tryEmit(MODEL_FORMAT_MSG)
+                val message = if (fileName.endsWith(".gguf", ignoreCase = true)) {
+                    MODEL_FORMAT_MSG
+                } else {
+                    MODEL_NOT_TASK_MSG
+                }
+                chatRepository.addMessage("mimi", message)
+                logRepository.log(LogLevels.INFO, "Chat", "Mimi: $message")
+                _speech.tryEmit(message)
                 return@launch
             }
             runCatching {
@@ -270,8 +308,13 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
         settingsRepository.setOnlineMode(value)
     }
 
+    fun setHandsFree(value: Boolean) = updateSetting("Hands-free", value.toString()) {
+        settingsRepository.setHandsFree(value)
+    }
+
     fun setCapsuleShown(value: Boolean) = updateSetting("Show capsule", value.toString()) {
         settingsRepository.setCapsuleShown(value)
+        MimiOverlayService.sync(app, value)
     }
 
     fun setCapsuleOnLockScreen(value: Boolean) = updateSetting(
@@ -279,6 +322,19 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
         value.toString(),
     ) {
         settingsRepository.setCapsuleShownOnLockScreen(value)
+    }
+
+    /** Starts the capsule service again if Show capsule is on and the permission exists. */
+    fun syncOverlay() {
+        if (settings.value.capsuleShown && Settings.canDrawOverlays(app)) {
+            MimiOverlayService.start(app)
+        }
+    }
+
+    fun setCapsulePermissionHintShown(value: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setCapsulePermissionHintShown(value)
+        }
     }
 
     fun requestCapsulePositionReset() = updateSetting("Capsule position reset", "requested") {
@@ -294,6 +350,8 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
 
     fun resetMimi() {
         viewModelScope.launch {
+            MimiWakeService.stop(app)
+            MimiOverlayService.stop(app)
             withContext(Dispatchers.IO) { app.database.clearAllTables() }
             settingsRepository.resetAll()
             _logFilter.value = LogLevels.FILTER_ALL
@@ -346,7 +404,15 @@ class MimiViewModel(private val app: MimiApp) : ViewModel() {
         const val MODEL_LOADED = "Loaded"
         const val MODEL_FAILED = "Load failed"
         const val MODEL_FORMAT_MSG =
-            "இந்த வடிவம் இப்போ ஆதரவு இல்ல பாஸ், .task மாடல் தேவை."
+            "இந்த .gguf file-ஐ Mimi ஏற்கல பாஸ். .task மாடல் மட்டுமே தேவை."
+        const val MODEL_NOT_TASK_MSG =
+            "இந்த file .task மாடல் இல்ல பாஸ். .task file-ஐ தேர்வு செய்யுங்க."
+        const val TAMIL_VOICE_MISSING_MSG =
+            "தமிழ் குரல் பேக் இல்ல பாஸ். அதனால இப்போ English குரல்ல பேசுறேன். " +
+                "Settings-ல Tamil voice-ஐ install பண்ணுங்க."
+        const val CAPSULE_PERMISSION_MSG =
+            "Capsule காட்ட 'Display over other apps' permission வேணும் பாஸ். " +
+                "Permission Hub-ல அதை allow பண்ணுங்க."
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
